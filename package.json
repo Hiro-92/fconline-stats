@@ -1,0 +1,52 @@
+{
+  "name": "fconline-stats",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --exclude **/*.db.test.ts",
+    "test:db": "vitest run db.test --no-file-parallelism",
+    "meta:load": "tsx scripts/load-meta.ts",
+    "salary:template": "tsx scripts/salary-template.ts",
+    "salary:inven": "tsx scripts/salary-inven.ts",
+    "salary:import": "tsx scripts/salary-import.ts",
+    "db:start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mysql-start.ps1",
+    "db:init": "tsx scripts/db-init.ts",
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:users": "tsx scripts/db-users.ts",
+    "cache:warm": "tsx scripts/cache-warm.ts",
+    "check:stability": "tsx scripts/diagnosis-stability.ts",
+    "backfill:details": "tsx scripts/backfill-details.ts",
+    "collect:trades": "tsx scripts/collect-trades.ts",
+    "inven:players": "tsx scripts/inven-players.ts",
+    "inven:teamcolors": "tsx scripts/inven-players.ts teamcolors",
+    "probe": "tsx scripts/probe.ts",
+    "verify": "tsx scripts/verify-data.ts",
+    "audit": "tsx scripts/audit-analytics.ts",
+    "bench:index": "tsx scripts/index-bench.ts",
+    "collect": "tsx scripts/collect.ts"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "mysql2": "^3.24.6",
+    "next": "^16.4.5",
+    "pretendard": "^1.3.9",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.10.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.4",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "dotenv": "^18.0.9",
+    "tailwindcss": "^4.3.4",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

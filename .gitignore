@@ -1,0 +1,20 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.playwright-mcp/
+
+# 비밀값: API 키와 DB 비밀번호
+.env
+.env.local
+.env.*.local
+
+# 재배포하지 않는 데이터: 급여 표(넥슨 데이터센터에서 옮겨 적음), DB 덤프
+data/
+*.sql.gz
+dump*.sql
+
+# 실행 기록과 개인 설정
+logs/
+.claude/settings.local.json

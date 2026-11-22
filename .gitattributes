@@ -1,0 +1,2 @@
+# 작업 폴더의 줄바꿈(LF)을 그대로 둔다. 전역 core.autocrlf 설정이 체크아웃 때 CRLF로 바꾸지 않게 한다.
+* text=auto eol=lf
