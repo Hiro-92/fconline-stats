@@ -7,6 +7,9 @@
 #    even day of month -> official (top tier 800-1300 first, then regular), odd day -> manager.
 # All steps share one daily budget (limit minus 300 calls kept for the web), counted in Api_Usage.
 # Logs go to logs\collect-YYYYMMDD.log in the project folder.
+# Triggers: 09:30 daily, plus logon and session unlock (a PC asleep at 09:30 runs it when the user comes back).
+# It runs at most once per day: if today's log already has an "end" line, it exits without doing anything.
+# A run cut off by sleep has no "end" line, so the next trigger runs it again (stored matches are skipped).
 # Keep this file ASCII: PowerShell 5.1 misreads UTF-8 without a BOM.
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
@@ -17,6 +20,8 @@ New-Item -ItemType Directory -Force $logDir | Out-Null
 $today = Get-Date
 $log = Join-Path $logDir ("collect-" + $today.ToString("yyyyMMdd") + ".log")
 $mode = if ($today.Day % 2 -eq 0) { "official" } else { "manager" }
+
+if ((Test-Path $log) -and (Select-String -Path $log -Pattern "\] end, exit=" -Quiet)) { exit 0 }
 
 function Write-Log($text) { "[$((Get-Date).ToString('s'))] $text" | Out-File -Append -Encoding utf8 $log }
 
