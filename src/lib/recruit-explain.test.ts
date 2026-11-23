@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainRecommendation, NO_EVIDENCE_PENALTY, rankByEvidence, worseSamePlayer, type ExplainInput, type RoleStatsLike } from "./recruit-explain";
+import { explainRecommendation, NO_EVIDENCE_PENALTY, shrinkCardGap, rankByEvidence, worseSamePlayer, type ExplainInput, type RoleStatsLike } from "./recruit-explain";
 import type { Candidate, LineupCard } from "./recommendation";
 
 const abilities = (overrides: Record<string, number> = {}) => ({
@@ -39,7 +39,7 @@ const traits = {
 };
 
 function input(overrides: Partial<ExplainInput> = {}): ExplainInput {
-  return { slot: slot(), candidate: candidate(), focus: null, styles: [], traits, stats: { cards: [], mine: null, base }, ...overrides };
+  return { slot: slot(), candidate: candidate(), focus: null, styles: [], traits, stats: { cards: [], mine: null, base }, matchType: 50, ...overrides };
 }
 
 describe("영입 권유 설명", () => {
@@ -77,7 +77,8 @@ describe("영입 권유 설명", () => {
   it("실전 표본이 충분하면 같은 자리 평균보다 좋은 기록을 예상되는 변화로, 나쁜 기록을 감수할 점으로 낸다", () => {
     const card = stats(202000002, 48, { rating: 8.1, effectiveShots: 2.4, mistakes: 10.5 });
     const out = explainRecommendation(input({ stats: { cards: [card], mine: stats(101000001, 39, { effectiveShots: 2.18 }), base } }));
-    expect(out.changes).toEqual(["실전 평점 8.10 · 같은 자리 평균 7.50", "경기당 유효 슈팅 2.40회 · 같은 자리 평균 1.70회 (지금 내 기록 2.18회)"]);
+    // 팀 동료 대비 평점이 없는 기록이라 평점 문장은 내지 않는다.
+    expect(out.changes).toEqual(["경기당 유효 슈팅 2.40회 · 같은 자리 평균 1.70회 (지금 내 기록 2.18회)"]);
     expect(out.tradeoffs).toContain("경기당 미스 10.50회 · 같은 자리 평균 9.00회 (지금 내 기록 9.00회)");
     expect(out.confidence).toEqual({ level: "mid", apps: 48, users: 10 });
   });
@@ -141,7 +142,8 @@ describe("구단주 실력 보정과 구단주 수", () => {
     // 평점 그대로는 평균보다 0.5 높지만(잘하는 구단주의 팀), 팀 동료 대비로는 평균보다 0.3 낮다.
     const card = stats(202000002, 40, { rating: 7.5, teamGap: -0.2, users: 6 });
     const out = explainRecommendation(input({ stats: { cards: [card], mine: null, base: stats(0, 4000, { rating: 7.0, teamGap: 0.1, users: 900 }) } }));
-    expect(out.tradeoffs).toContain("팀 동료보다 평점 −0.20 · 같은 자리 평균 +0.10");
+    // 차이 −0.30을 40경기만큼 믿어 당기면 −0.21(공식경기 기준)이다.
+    expect(out.tradeoffs).toContain("팀 동료보다 평점 −0.20 · 같은 자리 평균 +0.10 (출전 수로 보정한 차이 −0.21)");
     expect(out.changes.some((text) => text.includes("평점"))).toBe(false);
   });
 
@@ -158,6 +160,27 @@ describe("구단주 실력 보정과 구단주 수", () => {
     expect(level(60, 4)).toBe("mid");
     expect(level(25, 3)).toBe("mid");
     expect(level(25, 2)).toBe("low");
+  });
+
+  it("평점 차이는 출전 수로 보정한 값이 0.15 이상일 때만 말한다", () => {
+    const base0 = stats(0, 4000, { teamGap: 0, users: 900 });
+    const says = (apps: number, teamGap: number, matchType = 50) => {
+      const out = explainRecommendation(input({ matchType, stats: { cards: [stats(202000002, apps, { teamGap, users: 6 })], mine: null, base: base0 } }));
+      return [...out.changes, ...out.tradeoffs].some((text) => text.startsWith("팀 동료보다 평점"));
+    };
+    // 원래 차이 +0.20이라도 12경기로는 +0.09까지 당겨져 말하지 않는다. 100경기면 +0.17로 말한다.
+    expect(shrinkCardGap(0.2, 12, 50)).toBeCloseTo(0.081, 2);
+    expect(says(12, 0.2)).toBe(false);
+    expect(says(100, 0.2)).toBe(true);
+    // 감독모드는 카드 사이 차이가 더 작아 같은 100경기·+0.20도 말하지 않는다.
+    expect(says(100, 0.2, 52)).toBe(false);
+    // 보정 기준이 없는 모드는 말하지 않는다.
+    expect(shrinkCardGap(0.5, 100, 99)).toBe(0);
+  });
+
+  it("팀 동료 대비 값이 없으면 평점 그대로 비교한 문장을 내지 않는다", () => {
+    const out = explainRecommendation(input({ stats: { cards: [stats(202000002, 200, { rating: 8.5, teamGap: null, users: 6 })], mine: null, base: stats(0, 4000, { rating: 7.0, teamGap: null }) } }));
+    expect([...out.changes, ...out.tradeoffs].some((text) => text.includes("평점"))).toBe(false);
   });
 
   it("다른 시즌 카드 비교도 팀 동료 대비 평점을 쓴다", () => {

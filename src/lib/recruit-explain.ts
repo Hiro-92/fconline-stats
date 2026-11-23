@@ -39,6 +39,8 @@ export interface ExplainInput {
   styles: { key: StyleKey; ratio: number }[];
   traits: Record<string, TraitInfo>;
   stats: { cards: RoleStatsLike[]; mine: RoleStatsLike | null; base: RoleStatsLike | null };
+  /** 50 공식경기, 52 감독모드. 평점 차이를 보정하는 기준이 모드마다 다르다(CARD_GAP_PRIOR). */
+  matchType: number;
 }
 
 export type Confidence = "high" | "mid" | "low";
@@ -64,6 +66,25 @@ const MID_USERS = 3;
 
 /** 실전 기록을 근거로 쓸 만한가 */
 export const usable = (row: RoleStatsLike | null | undefined): row is RoleStatsLike => Boolean(row) && row!.apps >= MIN_STATS_APPS && row!.users >= MIN_STATS_USERS;
+
+/**
+ * 같은 역할 안에서 카드 사이의 실제 차이(tau)와 출전 한 번의 팀 동료 대비 평점 변동(sd). 키는 matchType이다.
+ * 2026-11-23 검증(docs/diagnosis-stability.md): 카드 기록을 쓴 구단주로 둘로 나누면 두 그룹 값의 상관이
+ * 공식경기 0.11~0.20, 감독모드 0 근처였다. 원래 값이 ±0.15 이상인 카드가 다른 그룹에서도 같은 방향인 비율은 50~58%였고,
+ * 아래 기준으로 평균 쪽으로 당긴 값이 ±0.15 이상인 카드는 공식경기에서 65~71%였다.
+ */
+export const CARD_GAP_PRIOR: Record<number, { tau: number; sd: number }> = {
+  50: { tau: 0.208, sd: 0.876 },
+  52: { tau: 0.106, sd: 0.752 },
+};
+
+/** 같은 역할 평균과의 평점 차이를 출전 수만큼만 믿고 0 쪽으로 당긴다(empirical Bayes). 기준이 없는 모드는 0이다. */
+export function shrinkCardGap(edge: number, apps: number, matchType: number): number {
+  const prior = CARD_GAP_PRIOR[matchType];
+  if (!prior || apps <= 0) return 0;
+  const tau2 = prior.tau * prior.tau;
+  return (edge * tau2) / (tau2 + (prior.sd * prior.sd) / apps);
+}
 
 /** 두 기록의 평점 차이. 둘 다 팀 동료 대비 값이 있으면 그것으로, 없으면 평점 그대로 비교한다. */
 function ratingEdge(a: RoleStatsLike, b: RoleStatsLike): number | null {
@@ -218,7 +239,7 @@ const METRICS: Record<Line, Metric[]> = {
 
 /** 같은 자리 평균보다 이만큼 좋거나 나쁠 때만 말한다. 비율은 %p, 경기당 값은 상대 비율이다. */
 const RATE_GAP = 2;
-/** 팀 동료 대비 평점이 같은 자리 평균과 이만큼 다를 때만 말한다. */
+/** 팀 동료 대비 평점이 같은 자리 평균과 (보정한 값으로) 이만큼 다를 때만 말한다. */
 const RATING_GAP = 0.15;
 const RELATIVE_GAP = 0.1;
 
@@ -229,7 +250,7 @@ function compare(metric: Metric, value: number, base: number): number {
 }
 
 export function explainRecommendation(input: ExplainInput): RecruitExplanation {
-  const { slot, candidate, focus, styles, traits, stats } = input;
+  const { slot, candidate, focus, styles, traits, stats, matchType } = input;
   const line = lineOf(slot.position);
   const reasons: string[] = [];
   const changes: string[] = [];
@@ -271,15 +292,14 @@ export function explainRecommendation(input: ExplainInput): RecruitExplanation {
   const base = stats.base;
   if (usable(card) && base) {
     // 평점은 팀 동료 대비 값으로 비교한다. 잘하는 구단주가 쓴 카드는 팀 전체 평점이 함께 높아서, 평점 그대로 비교하면 카드가 좋아 보인다.
-    const edge = ratingEdge(card, base);
-    if (edge !== null) {
+    // 그래도 카드 사이 차이는 출전마다의 변동에 비해 작아서, 출전 수만큼만 믿고 평균 쪽으로 당긴 값으로 말할지 정한다(CARD_GAP_PRIOR).
+    // 팀 동료 대비 값이 없으면 보정 기준이 없으므로 평점 문장을 내지 않는다.
+    if (card.teamGap !== null && base.teamGap !== null) {
       const signed = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(2)}`;
-      const text =
-        card.teamGap !== null && base.teamGap !== null
-          ? `팀 동료보다 평점 ${signed(card.teamGap)} · 같은 자리 평균 ${signed(base.teamGap)}`
-          : `실전 평점 ${card.rating!.toFixed(2)} · 같은 자리 평균 ${base.rating!.toFixed(2)}`;
-      if (edge >= RATING_GAP) changes.push(text);
-      else if (edge <= -RATING_GAP) tradeoffs.push(text);
+      const shrunk = shrinkCardGap(card.teamGap - base.teamGap, card.apps, matchType);
+      const text = `팀 동료보다 평점 ${signed(card.teamGap)} · 같은 자리 평균 ${signed(base.teamGap)} (출전 수로 보정한 차이 ${signed(shrunk)})`;
+      if (shrunk >= RATING_GAP) changes.push(text);
+      else if (shrunk <= -RATING_GAP) tradeoffs.push(text);
     }
     const scored = METRICS[line]
       .filter((metric) => (!metric.needs || (metric.needs(card) && metric.needs(base))) && card[metric.key] !== null && base[metric.key] !== null)

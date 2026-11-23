@@ -153,7 +153,7 @@ async function loadDiagnosis(
       const explanations = Object.fromEntries(
         output.recommendations.map((recommendation) => [
           recommendation.candidate.spid,
-          explainRecommendation({ slot, candidate: recommendation.candidate, focus: focus ?? null, styles, traits: traitDictionary, stats: roleStats }),
+          explainRecommendation({ slot, candidate: recommendation.candidate, focus: focus ?? null, styles, traits: traitDictionary, stats: roleStats, matchType }),
         ]),
       );
       return { slot, reason, focus: focus?.label ?? null, output, explanations };
