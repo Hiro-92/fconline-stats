@@ -432,6 +432,20 @@ describe("같은 구간 비교", () => {
     expect((await getPeerComparison(pool, "a", 50, band))?.me.metrics.scored?.avg).toBe(2.5); // (1+1 자책) + 3
   });
 
+  it("구간 합계 캐시를 여러 유저가 함께 써도 각자 자기 경기를 뺀 평균이 나온다", async () => {
+    await play(side("a", "WIN", { division: 2200, goals: 3, ...stats(10, 6) }), side("o", "LOSE", { division: 2200, goals: 1, ...stats(4, 2) }));
+    await play(side("p", "WIN", { division: 2100, goals: 2, ...stats(8, 4) }), side("q", "LOSE", { division: 2300, goals: 0, ...stats(2, 1) }));
+    const forA = await getPeerComparison(pool, "a", 50, band);
+    const forP = await getPeerComparison(pool, "p", 50, band);
+    expect(forA?.peer).toMatchObject({ games: 2, wins: 1, finishing: { goals: 2, shots: 5 } }); // p·q
+    expect(forP?.peer).toMatchObject({ games: 2, wins: 1, finishing: { goals: 4, shots: 8 } }); // a·o
+    expect(forP?.peer?.metrics.effective?.avg).toBe(4);
+    process.env.QUERY_CACHE = "off";
+    const fresh = await getPeerComparison(pool, "p", 50, band);
+    delete process.env.QUERY_CACHE;
+    expect(fresh).toEqual(forP);
+  });
+
   it("경기가 없으면 null이고, 구간에 비교 대상이 없으면 peer가 null이다", async () => {
     await expect(getPeerComparison(pool, "none", 50, band)).resolves.toBeNull();
     await play(side("a", "WIN", { division: 2200 }), side("o", "LOSE", { division: 2200 }));

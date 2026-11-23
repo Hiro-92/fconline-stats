@@ -27,7 +27,7 @@ function halfPool(pool: Pool, matchIds: string[]): Pool {
   const query = (sql: string, params: unknown[]) => {
     if (sql.includes("SELECT 'mine' AS scope, defense.* FROM defense WHERE user_id = ?")) {
       const next = [...params];
-      next.splice(3, 0, matchIds); // [mt, mt, userId, (ids), from, from, to, userId]
+      next.splice(3, 0, matchIds); // [userId, mt, userId, (ids), from, from, to]
       return pool.query(sql.replace("SELECT 'mine' AS scope, defense.* FROM defense WHERE user_id = ?", "SELECT 'mine' AS scope, defense.* FROM defense WHERE user_id = ? AND match_id IN (?)"), next);
     }
     const mine = /(mine AS \([\s\S]*?FROM apps\s+WHERE user_id = \?)/;

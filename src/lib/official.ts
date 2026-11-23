@@ -7,6 +7,7 @@ import { positionFamily, type Candidate, type LineupCard, type StyleKey, type St
 import type { TierRange } from "./tiers";
 import { cleanTraitName } from "./inven-player";
 import { MIN_STYLE_GAMES, type ManagerStyleRow } from "./manager-style";
+import { meanOf, sampleSdOf, subtractSums, toSums, type Sums } from "./moments";
 import { cachedRows } from "./query-cache";
 import type { ConcededKey, ConcededProfile, ConcededSide } from "./conceded";
 
@@ -461,24 +462,33 @@ const CONCEDED_COLUMNS: [ConcededKey, string][] = [
   ["oppThrough", "opp_through"], ["lateConceded", "late_conceded"], ["oppPossession", "opp_possession"], ["tackleRate", "tackle_rate"],
 ];
 
-function toConcededSide(row: RowDataPacket | undefined): ConcededSide | null {
-  if (!row) return null;
+function toConcededSide(sums: Sums): ConcededSide | null {
+  const games = Math.round(sums.games ?? 0);
+  if (games <= 0) return null;
   const means: ConcededSide["means"] = {};
   const sds: ConcededSide["sds"] = {};
   for (const [key, column] of CONCEDED_COLUMNS) {
-    means[key] = num(row[column]);
-    sds[key] = num(row[`${column}_sd`]);
+    means[key] = meanOf(sums, column);
+    sds[key] = sampleSdOf(sums, column);
   }
-  const concededTotal = Number(row.conceded_total ?? 0);
-  const oppEffectiveTotal = Number(row.opp_effective_total ?? 0);
+  const concededTotal = sums.conceded_s ?? 0;
+  const oppEffectiveTotal = sums.opp_effective_s ?? 0;
   means.allowedFinishing = oppEffectiveTotal > 0 ? (100 * concededTotal) / oppEffectiveTotal : null;
-  return { games: Number(row.games), concededTotal, oppEffectiveTotal, means, sds };
+  return { games, concededTotal, oppEffectiveTotal, means, sds };
 }
 
-/** 실점 진단. 내 수비 기록과 같은 모드(구간을 주면 그 구간) 다른 팀의 수비 기록이다. */
+/**
+ * 실점 진단. 내 수비 기록과 같은 모드(구간을 주면 그 구간) 다른 팀의 수비 기록이다. 기준에서는 내가 뛴 경기를 양 팀 모두 뺀다.
+ * 기준은 모드 전체 합계(캐시)에서 내 경기 몫을 빼서 만들어, 화면을 열 때마다 모드 전체를 다시 읽지 않는다.
+ */
 export async function getConcededProfile(pool: Pool, userId: string, matchType: number, range: TierRange | null): Promise<ConcededProfile> {
   const from = range?.from ?? null;
   const to = range?.to ?? null;
-  const rows = await run(pool, "conceded_profile", [matchType, matchType, userId, from, from, to, userId]);
-  return { mine: toConcededSide(rows.find((row) => row.scope === "mine")), base: toConcededSide(rows.find((row) => row.scope === "base")) };
+  const [totals, rows] = await Promise.all([
+    run(pool, "conceded_totals", [matchType, matchType, from, from, to]),
+    run(pool, "conceded_profile", [userId, matchType, userId, from, from, to]),
+  ]);
+  const scope = (name: string) => toSums(rows.find((row) => row.scope === name), ["scope"]);
+  const base = subtractSums(toSums(totals[0], ["scope"]), scope("touched"));
+  return { mine: toConcededSide(scope("mine")), base: toConcededSide(base) };
 }

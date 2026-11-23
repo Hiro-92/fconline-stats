@@ -132,11 +132,14 @@ function buildQueries(userId: string, positions: number[]): BenchQuery[] {
     { label: "선수 영향", kind: "유저 조회", sql: f(analytics("player_impact"), [userId, t, 5]) },
     { label: "최근 라인업", kind: "유저 조회", sql: f(analytics("squad_latest"), [userId, t, userId, t, userId]) },
     { label: "자리별 평균(구간)", kind: "유저 조회", sql: f(analytics("slot_stats"), [t, from, from, to, positions, userId]) },
-    { label: "같은 구간 비교", kind: "유저 조회", sql: f(analytics("peer_compare"), [t, userId, userId, from, to, userId]) },
+    { label: "같은 구간 비교", kind: "유저 조회", sql: f(analytics("peer_compare"), [userId, t, userId, from, to]) },
     { label: "플레이 스타일", kind: "유저 조회", sql: f(analytics("play_style"), [t, userId]) },
     // 11/23 추가: 진단 탭의 무거운 쿼리. 내 경기와 같은 모드 전체 경기를 함께 읽는다.
-    { label: "실점 진단(구간)", kind: "유저 조회", sql: f(analytics("conceded_profile"), [t, t, userId, from, from, to, userId]) },
+    { label: "실점 진단(구간)", kind: "유저 조회", sql: f(analytics("conceded_profile"), [userId, t, userId, from, from, to]) },
     { label: "미스 많은 자리(구간)", kind: "유저 조회", sql: f(analytics("position_mistakes"), [t, userId, userId, from, from, to, userId]) },
+    // 11/23 분리: 실점 진단·같은 구간 비교의 기준값 원재료. 유저와 상관없어 캐시한다.
+    { label: "실점 기준 합계(구간)", kind: "전체 집계", sql: f(analytics("conceded_totals"), [t, t, from, from, to]) },
+    { label: "구간 비교 합계", kind: "전체 집계", sql: f(analytics("peer_totals"), [t, from, to]) },
     { label: "전체 상성", kind: "전체 집계", sql: f(analytics("formation_matchup_global"), [t, null, null, null, null, null]) },
     { label: "전체 상성(구간)", kind: "전체 집계", sql: f(analytics("formation_matchup_global"), [t, from, from, to, from, to]) },
     { label: "승리 조건", kind: "전체 집계", sql: f(analytics("win_conditions"), [t, null, null, null, null, null]) },

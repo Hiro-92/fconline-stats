@@ -19,6 +19,8 @@ export const CACHED_QUERIES = new Set([
   "position_mistakes",
   "slot_stats",
   "manager_style",
+  "conceded_totals",
+  "peer_totals",
 ]);
 
 /** 캐시를 끄는 스위치(성능 비교·문제 확인용). QUERY_CACHE=off */

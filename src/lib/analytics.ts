@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { selectBestEleven, type BestSlot } from "./best-eleven";
+import { meanOf, sampleSdOf, subtractSums, toSums, type Sums } from "./moments";
 import { cachedRows } from "./query-cache";
 import type { TierRange } from "./tiers";
 
@@ -503,32 +504,42 @@ export interface PeerComparison {
   peer: PeerSide | null;
 }
 
-function toPeerSide(row: RowDataPacket): PeerSide {
+/** 경기가 없으면 null이다. 지표는 표준편차까지 있을 때(2경기 이상)만 낸다. */
+function toPeerSide(sums: Sums): PeerSide | null {
+  const games = Math.round(sums.games ?? 0);
+  if (games <= 0) return null;
   const metrics: PeerSide["metrics"] = {};
   for (const key of PEER_METRIC_KEYS) {
-    const avg = row[`${key}_avg`];
-    const sd = row[`${key}_sd`];
-    if (avg !== null && avg !== undefined && sd !== null && sd !== undefined) metrics[key] = { avg: Number(avg), sd: Number(sd) };
+    const avg = meanOf(sums, key);
+    const sd = sampleSdOf(sums, key);
+    if (avg !== null && sd !== null) metrics[key] = { avg, sd };
   }
+  const whole = (key: string) => Math.round(sums[key] ?? 0);
   return {
-    games: Number(row.games),
-    wins: Number(row.wins),
-    draws: Number(row.draws),
-    losses: Number(row.losses),
-    normalGames: Number(row.normal_games ?? 0),
+    games,
+    wins: whole("wins"),
+    draws: whole("draws"),
+    losses: whole("losses"),
+    normalGames: whole("normal_games"),
     metrics,
-    finishing: { goals: Number(row.plain_goals ?? 0), shots: Number(row.effective_total ?? 0) },
-    opponentFinishing: { goals: Number(row.opp_plain_goals ?? 0), shots: Number(row.opp_effective_total ?? 0) },
+    finishing: { goals: whole("plain_goals"), shots: whole("effective_s") },
+    opponentFinishing: { goals: whole("opp_plain_goals"), shots: whole("opp_effective_s") },
   };
 }
 
-/** 내 지표와 같은 등급 구간의 평균. 내가 뛴 경기는 구간 평균에서 뺀다. 내 경기가 없으면 null이다. */
+/**
+ * 내 지표와 같은 등급 구간의 평균. 내가 뛴 경기는 상대 팀 기록까지 구간 평균에서 뺀다. 내 경기가 없으면 null이다.
+ * 구간 평균은 구간 전체 합계(캐시)에서 내 경기 몫을 빼서 만들어, 화면을 열 때마다 구간 전체를 다시 읽지 않는다.
+ */
 export async function getPeerComparison(pool: Pool, userId: string, matchType: number, range: TierRange): Promise<PeerComparison | null> {
-  const rows = await run(pool, "peer_compare", [matchType, userId, userId, range.from, range.to, userId]);
-  const me = rows.find((row) => row.who === "me");
+  const [totals, rows] = await Promise.all([
+    run(pool, "peer_totals", [matchType, range.from, range.to]),
+    run(pool, "peer_compare", [userId, matchType, userId, range.from, range.to]),
+  ]);
+  const who = (name: string) => toSums(rows.find((row) => row.who === name), ["who"]);
+  const me = toPeerSide(who("me"));
   if (!me) return null;
-  const peer = rows.find((row) => row.who === "peer");
-  return { me: toPeerSide(me), peer: peer ? toPeerSide(peer) : null };
+  return { me, peer: toPeerSide(subtractSums(toSums(totals[0], ["who"]), who("touched"))) };
 }
 
 export interface DivisionRecord {

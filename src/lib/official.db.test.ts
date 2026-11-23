@@ -311,6 +311,25 @@ describe("실점 진단", () => {
     expect(band.mine!.games).toBe(2);
     expect((await getConcededProfile(pool, "a", 52, null)).mine).toBeNull();
   });
+
+  it("모드 전체 합계는 캐시해 여러 유저가 함께 쓰고, 기준에서는 유저마다 자기 경기를 뺀다", async () => {
+    await play(side("a", "LOSE", { goalTimes: [] }), side("b", "WIN", { goals: 2, goalTimes: [100, 4600] }));
+    await play(side("x", "LOSE"), side("y", "WIN", { goals: 1, goalTimes: [60] }));
+    const forA = await getConcededProfile(pool, "a", 50, null);
+    const forX = await getConcededProfile(pool, "x", 50, null);
+    const [rows] = await pool.query<import("mysql2/promise").RowDataPacket[]>("SELECT name FROM Query_Cache");
+    expect(rows.map((row) => row.name)).toEqual(["conceded_totals"]); // 유저 몫(conceded_profile)은 저장하지 않는다
+    // a의 기준은 x·y 경기, x의 기준은 a·b 경기다.
+    expect(forA.base).toMatchObject({ games: 2, concededTotal: 1 });
+    expect(forA.base!.means.lateConceded).toBe(0);
+    expect(forX.base).toMatchObject({ games: 2, concededTotal: 2 });
+    expect(forX.base!.means.lateConceded).toBe(0.5);
+    // 캐시를 끄고 다시 계산해도 같다.
+    process.env.QUERY_CACHE = "off";
+    const fresh = await getConcededProfile(pool, "x", 50, null);
+    delete process.env.QUERY_CACHE;
+    expect(fresh).toEqual(forX);
+  });
 });
 
 describe("연패 후 성적", () => {
