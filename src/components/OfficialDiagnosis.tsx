@@ -55,7 +55,7 @@ export function OfficialDiagnosis({ part = "main", ...props }: Props & { part?: 
     return (
       <>
         <PowerSection rows={props.rows} baselines={props.baselines} />
-        <PlayPatterns zones={props.shotZones} streaks={props.streaks} controllers={props.controllers} />
+        <PlayPatterns zones={props.shotZones} streaks={props.streaks} controllers={props.controllers} modeLabel={props.modeLabel} />
       </>
     );
   }
@@ -79,11 +79,18 @@ const CONTROLLER_LABELS: Record<string, string> = { keyboard: "키보드", gamep
 const MIN_ZONE_SHOTS = 20;
 const MIN_STREAK_GAMES = 5;
 
+/** 받침 유무에 따라 목적격 조사(을/를)를 붙인다. 한글이 아니면 "을(를)"로 둔다. */
+function withObject(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return `${word}을(를)`;
+  return `${word}${code % 28 === 0 ? "를" : "을"}`;
+}
+
 function percentOf(part: number, total: number): string {
   return total === 0 ? "-" : `${((100 * part) / total).toFixed(1)}%`;
 }
 
-function PlayPatterns({ zones, streaks, controllers }: { zones: ShotZone[]; streaks: StreakRecord[]; controllers: ControllerRecord[] }) {
+function PlayPatterns({ zones, streaks, controllers, modeLabel }: { zones: ShotZone[]; streaks: StreakRecord[]; controllers: ControllerRecord[]; modeLabel: string }) {
   const totalShots = zones.reduce((sum, zone) => sum + zone.shots, 0);
   const myController = controllers.find((row) => row.myGames > 0 && row.myGames === Math.max(...controllers.map((other) => other.myGames)));
 
@@ -142,7 +149,7 @@ function PlayPatterns({ zones, streaks, controllers }: { zones: ShotZone[]; stre
         <div>
           <h3 className="mb-1.5 text-sm font-semibold text-fg">조작 방식</h3>
           <p className="text-sm text-fg-2">
-            주로 {CONTROLLER_LABELS[myController.controller] ?? myController.controller}을 씁니다({myController.myGames}경기). 수집한 공식경기에서 이 방식은 다른 방식 상대로{" "}
+            주로 {withObject(CONTROLLER_LABELS[myController.controller] ?? myController.controller)} 씁니다({myController.myGames}경기). 수집한 {modeLabel}에서 이 방식은 다른 방식 상대로{" "}
             {myController.games >= 30 ? `승률 ${percentOf(myController.wins, myController.games)}, 패율 ${percentOf(myController.losses, myController.games)}(${myController.games}경기)입니다.` : `${myController.games}경기뿐이라 아직 비교하지 않습니다.`}
           </p>
         </div>
