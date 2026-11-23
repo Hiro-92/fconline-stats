@@ -86,6 +86,21 @@ export const FINDING_KEYS: ConcededKey[] = [
  */
 export const UNJUDGED_KEYS: ConcededKey[] = ["concededHeading", "concededOutBox"];
 
+/**
+ * 모드마다 더 빼는 지표. 2026-11-23 보정 실험(docs/diagnosis-stability.md)에서 30경기 기준 신뢰도
+ * (구단주 값 중 실제 차이의 비율)가 0에 가까웠다: 공식경기 75분 이후 실점 0.00~0.13, 감독모드 박스 안 실점 0.00~0.13.
+ * 키는 matchType(50 공식경기, 52 감독모드)이다.
+ */
+export const MODE_UNJUDGED_KEYS: Record<number, ConcededKey[]> = {
+  50: ["lateConceded"],
+  52: ["concededInBox"],
+};
+
+/** 이 모드에서 판정하지 않는 지표. 모드를 모르면 공통 목록만 쓴다. */
+export function unjudgedKeys(matchType?: number): ConcededKey[] {
+  return [...UNJUDGED_KEYS, ...(matchType === undefined ? [] : (MODE_UNJUDGED_KEYS[matchType] ?? []))];
+}
+
 /** 값이 높을수록 좋은 지표 */
 const HIGHER_IS_BETTER: ConcededKey[] = ["tackleRate"];
 
@@ -121,7 +136,7 @@ export interface ConcededFinding {
   z: number | null;
   /** 표본 오차를 넘고, 차이도 최소 크기(비율 5%p, 경기당 20%) 이상으로 나쁜가 */
   worse: boolean;
-  /** 판정하는 지표인가. 재현되지 않는 지표(UNJUDGED_KEYS)는 false이고 worse도 늘 false다. */
+  /** 판정하는 지표인가. 재현되지 않는 지표(unjudgedKeys)는 false이고 worse도 늘 false다. */
   judged: boolean;
 }
 
@@ -150,17 +165,18 @@ function zOf(key: ConcededKey, mine: ConcededSide, base: ConcededSide): number |
 }
 
 /** 지표마다 내 값과 기준값을 비교한다. 뚜렷이 나쁜 지표를 나쁜 정도 순으로 먼저 둔다. */
-export function buildFindings(profile: ConcededProfile): ConcededFinding[] {
+export function buildFindings(profile: ConcededProfile, matchType?: number): ConcededFinding[] {
   if (!comparable(profile)) return [];
   const mine = profile.mine!;
   const base = profile.base!;
   const rows: ConcededFinding[] = [];
+  const unjudged = unjudgedKeys(matchType);
   for (const key of FINDING_KEYS) {
     const a = mine.means[key];
     const b = base.means[key];
     if (a === null || a === undefined || b === null || b === undefined) continue;
     const z = zOf(key, mine, base);
-    const judged = !UNJUDGED_KEYS.includes(key);
+    const judged = !unjudged.includes(key);
     rows.push({ key, group: GROUPS[key], label: CONCEDED_LABELS[key], mine: a, base: b, z, worse: judged && z !== null && z >= CLEAR_Z && largeEnough(key, a, b), judged });
   }
   return rows.sort((x, y) => Number(y.worse) - Number(x.worse) || (y.worse ? (y.z ?? 0) - (x.z ?? 0) : 0));

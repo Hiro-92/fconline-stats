@@ -124,7 +124,7 @@ async function loadDiagnosis(
     concededScope = tierRangeLabel(null);
   }
 
-  const findings = buildFindings(conceded);
+  const findings = buildFindings(conceded, matchType);
   const colors = activeTeamColors(lineup, rules);
   const styles = profile ? strongStyles(profile) : [];
   const targets = recruitTargets(findings, mistakes, lineup);

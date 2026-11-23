@@ -97,6 +97,18 @@ describe("영입 권유 자리", () => {
     expect(tacticAdvice(findings, [])).toEqual([]);
   });
 
+  it("모드마다 신뢰도가 낮은 지표는 판정하지 않는다: 공식경기 75분 이후 실점, 감독모드 박스 안 실점", () => {
+    const profile = profileOf(sideOf(100, { lateConceded: 3, concededInBox: 1.6 }), sideOf(10000));
+    const judgedOf = (matchType: number | undefined, key: ConcededKey) => buildFindings(profile, matchType).find((row) => row.key === key)!;
+    expect(judgedOf(50, "lateConceded")).toMatchObject({ judged: false, worse: false });
+    expect(judgedOf(50, "concededInBox")).toMatchObject({ judged: true, worse: true });
+    expect(judgedOf(52, "concededInBox")).toMatchObject({ judged: false, worse: false });
+    expect(judgedOf(52, "lateConceded")).toMatchObject({ judged: true, worse: true });
+    // 모드를 모르면 공통 목록(헤딩·중거리)만 뺀다.
+    expect(judgedOf(undefined, "lateConceded").judged).toBe(true);
+    expect(recruitTargets(buildFindings(profile, 52), [], lineup).map((target) => target.source)).not.toContain("concededInBox");
+  });
+
   it("같은 자리는 한 번만 고르고, 진단 → 미스 순이며 최대 3자리다", () => {
     const findings = buildFindings(profileOf(sideOf(100, { concededInBox: 1.6, oppBoxShots: 1.5, oppOutShots: 1.5 }), sideOf(10000)));
     const targets = recruitTargets(findings, [mistake(25, true), mistake(0, true)], lineup);

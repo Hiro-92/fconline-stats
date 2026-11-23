@@ -52,7 +52,7 @@ async function diagnose(pool: Pool, userId: string, matchType: number, band: Tie
   if (band && (conceded.base?.games ?? 0) < MIN_CONCEDED_BASE) conceded = await getConcededProfile(p, userId, matchType, null);
   let mistakes = await getPositionMistakes(p, userId, matchType, band);
   if (band && mistakes.every((row) => row.baseGames < MIN_POSITION_BASE)) mistakes = await getPositionMistakes(p, userId, matchType, null);
-  return { findings: comparable(conceded) ? buildFindings(conceded) : [], mistakes };
+  return { findings: comparable(conceded) ? buildFindings(conceded, matchType) : [], mistakes };
 }
 
 function pearson(pairs: [number, number][]): number | null {
