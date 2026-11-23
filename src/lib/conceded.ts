@@ -272,7 +272,8 @@ export interface TacticAdvice {
   why: string;
   /** 근거 지표가 얼마나 뚜렷한가. 같은 메뉴를 다르게 바꾸라는 권유가 겹치면 큰 쪽만 남긴다. */
   strength: number;
-  source: ConcededKey | "mistakes";
+  /** 근거: 실점 지표, 수비 쪽 미스, 감독모드 플레이 스타일(manager-style.ts) */
+  source: ConcededKey | "mistakes" | "style";
 }
 
 type Rule = Omit<TacticAdvice, "strength" | "source" | "why"> & { why: string };
@@ -323,9 +324,13 @@ const TACTIC_RULES: Partial<Record<ConcededKey, Rule[]>> = {
 const DEFENSIVE_POSITIONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 /** 뚜렷이 나쁜 지표와 미스가 많은 수비 자리에서 전술 변경 후보를 낸다. 같은 메뉴(대상)에 다른 권유가 겹치면 근거가 더 뚜렷한 쪽만 남긴다. */
-export function tacticAdvice(findings: ConcededFinding[], mistakes: PositionMistake[]): TacticAdvice[] {
-  const all: TacticAdvice[] = [];
-  for (const finding of findings.filter((f) => f.worse)) {
+/**
+ * 전술 권유. extra는 다른 진단(감독모드 플레이 스타일)에서 낸 권유이고, skip은 이 모드에서 쓰지 않을 실점 지표 규칙이다.
+ * 감독모드는 점유율이 높을수록 승률이 낮았으므로(docs/diagnosis-stability.md) 상대 점유율의 "볼 점유" 규칙을 쓰지 않는다.
+ */
+export function tacticAdvice(findings: ConcededFinding[], mistakes: PositionMistake[], extra: TacticAdvice[] = [], skip: ConcededKey[] = []): TacticAdvice[] {
+  const all: TacticAdvice[] = [...extra];
+  for (const finding of findings.filter((f) => f.worse && !skip.includes(f.key))) {
     for (const rule of TACTIC_RULES[finding.key] ?? []) {
       all.push({ ...rule, why: `${EVIDENCE[finding.key]?.(finding) ?? ""} ${rule.why}`.trim(), strength: finding.z ?? 0, source: finding.key });
     }

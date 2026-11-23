@@ -129,6 +129,15 @@ describe("전술 권유", () => {
     expect(styles.map((row) => row.change)).toEqual(["후퇴"]);
   });
 
+  it("다른 진단의 권유를 더하고, 이 모드에서 쓰지 않을 지표 규칙은 뺀다(감독모드의 볼 점유)", () => {
+    const findings = buildFindings(profileOf(sideOf(100, { oppPossession: 60 }), sideOf(10000, { oppPossession: 50 })));
+    expect(tacticAdvice(findings, []).map((row) => row.change)).toContain("볼 점유");
+    const style = { area: "team" as const, menu: "빌드업 플레이", change: "빠른 빌드업", why: "", strength: 2, source: "style" as const };
+    const advice = tacticAdvice(findings, [], [style], ["oppPossession"]);
+    expect(advice.map((row) => [row.menu, row.change])).toEqual([["빌드업 플레이", "빠른 빌드업"]]);
+    // 같은 메뉴에 더 뚜렷한 근거(수비 쪽 미스, 2.5)가 있으면 그쪽이 남는다.
+    expect(tacticAdvice([], [mistake(5, true)], [style]).map((row) => row.change)).toEqual(["롱볼"]);
+  });
   it("수비 쪽 자리에서 미스가 뚜렷이 많으면 롱볼 빌드업을 권한다", () => {
     expect(tacticAdvice([], [mistake(5, true)]).map((row) => [row.menu, row.change])).toEqual([["빌드업 플레이", "롱볼"]]);
     expect(tacticAdvice([], [mistake(25, true), mistake(5, false)])).toEqual([]);

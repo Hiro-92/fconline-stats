@@ -2,7 +2,7 @@
 import type { Pool } from "mysql2/promise";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ingestMatch } from "./ingest";
-import { getAfterLossRecord, getCandidates, getConcededProfile, getControllerRecords, getLineupCards, getLossBaselines, getMatchRows, getPositionMistakes, getRoleStats, getShotZones, getStyleProfile, getTeamColorRules } from "./official";
+import { getAfterLossRecord, getCandidates, getManagerStyleRows, getConcededProfile, getControllerRecords, getLineupCards, getLossBaselines, getMatchRows, getPositionMistakes, getRoleStats, getShotZones, getStyleProfile, getTeamColorRules } from "./official";
 import { clearTables, createTestDb, dropTestDb } from "./test-db";
 import type { MatchResult, PlayerRecord, SideRow, SquadRow } from "./transform";
 
@@ -396,5 +396,26 @@ describe("분석 결과 캐시", () => {
     await pool.query("UPDATE Match_Details SET detail_level = 1 WHERE user_id = 'a'");
     const [[after]] = await pool.query<import("mysql2/promise").RowDataPacket[]>("SELECT version FROM Data_Version WHERE id = 1");
     expect(Number(after.version)).toBe(Number(before.version) + 1);
+  });
+});
+
+describe("감독모드 플레이 스타일", () => {
+  it("구단주마다 경기 평균을 내고, 기준 경기 수(10)보다 적은 구단주와 상세 기록이 없는 경기는 뺀다", async () => {
+    for (let i = 0; i < 10; i++) {
+      // a: 패스 100(짧은 패스 80, 스루 10+로빙 스루 5), 점유율 60, 드리블 1500m. b는 반대편.
+      await play(
+        side("a", "WIN", { possession: 60, extras: extras({ lobbedThroughPassTry: 5, dribbleDistance: 1500 }) }),
+        side("b", "LOSE", { possession: 40 }),
+        "2026-10-01 12:00:00",
+        52,
+      );
+    }
+    await play(side("c", "WIN"), side("d", "LOSE"), "2026-10-01 12:00:00", 52); // 10경기 미만
+    await play(side("a", "WIN"), side("b", "LOSE"), "2026-10-01 12:00:00", 50); // 다른 모드
+    const rows = await getManagerStyleRows(pool, 52);
+    expect(rows.map((row) => row.userId).sort()).toEqual(["a", "b"]);
+    const a = rows.find((row) => row.userId === "a")!;
+    expect(a.games).toBe(10);
+    expect(a.values).toMatchObject({ possession: 60, shortShare: 80, throughShare: 15, passTry: 100, dribbleDistance: 1500 });
   });
 });

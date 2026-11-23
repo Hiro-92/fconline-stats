@@ -6,6 +6,7 @@ import type { Baselines, MatchRow } from "./loss-factors";
 import { positionFamily, type Candidate, type LineupCard, type StyleKey, type StyleProfile, type TeamColorRule } from "./recommendation";
 import type { TierRange } from "./tiers";
 import { cleanTraitName } from "./inven-player";
+import { MIN_STYLE_GAMES, type ManagerStyleRow } from "./manager-style";
 import { cachedRows } from "./query-cache";
 import type { ConcededKey, ConcededProfile, ConcededSide } from "./conceded";
 
@@ -186,6 +187,22 @@ export async function getPositionMistakes(pool: Pool, userId: string, matchType:
       };
     })
     .sort((a, b) => (b.gap ?? -Infinity) - (a.gap ?? -Infinity));
+}
+
+/** 감독모드 플레이 스타일 비교용 구단주별 평균(manager-style.ts). 모든 구단주가 같은 결과를 쓰므로 캐시된다. */
+export async function getManagerStyleRows(pool: Pool, matchType: number): Promise<ManagerStyleRow[]> {
+  const rows = await run(pool, "manager_style", [matchType, MIN_STYLE_GAMES]);
+  return rows.map((row) => ({
+    userId: String(row.user_id),
+    games: Number(row.games),
+    values: {
+      throughShare: num(row.through_share),
+      shortShare: num(row.short_share),
+      passTry: num(row.pass_try),
+      possession: num(row.possession),
+      dribbleDistance: num(row.dribble_distance),
+    },
+  }));
 }
 
 /** 유저의 성향. 전체 평균 대비 배율로 낸다. 본인 또는 전체 기록이 없으면 null이다. */

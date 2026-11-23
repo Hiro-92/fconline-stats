@@ -9,8 +9,10 @@ import { OfficialDiagnosis } from "@/components/OfficialDiagnosis";
 import { Tabs } from "@/components/Tabs";
 import { classifyLoss, type LossFactor } from "@/lib/loss-factors";
 import { buildFindings, comparable, MIN_CONCEDED_BASE, MIN_CONCEDED_GAMES, recruitTargets, tacticAdvice } from "@/lib/conceded";
-import { getAfterLossRecord, getCandidates, getConcededProfile, getControllerRecords, getLineupCards, getLossBaselines, getMatchRows, getPendingDetailCount, getPositionMistakes, getRoleStats, getShotZones, getStyleProfile, getTeamColorRules, getTraitDictionary, getUsedCards, MIN_POSITION_BASE } from "@/lib/official";
+import { getAfterLossRecord, getCandidates, getManagerStyleRows, getConcededProfile, getControllerRecords, getLineupCards, getLossBaselines, getMatchRows, getPendingDetailCount, getPositionMistakes, getRoleStats, getShotZones, getStyleProfile, getTeamColorRules, getTraitDictionary, getUsedCards, MIN_POSITION_BASE } from "@/lib/official";
 import { explainRecommendation, rankByEvidence } from "@/lib/recruit-explain";
+import { judgeManagerStyle, managerStyleAdvice } from "@/lib/manager-style";
+import { ManagerStyleDiagnosis } from "@/components/ManagerStyleDiagnosis";
 import { activeTeamColors, canCompete, DEFAULT_SALARY_CAP, recommendForSlot, strongStyles } from "@/lib/recommendation";
 import {
   MIN_SLOT_SAMPLE,
@@ -157,7 +159,10 @@ async function loadDiagnosis(
       return { slot, reason, focus: focus?.label ?? null, output, explanations };
     }),
   );
-  const advice = tacticAdvice(findings, mistakes);
+  // 감독모드는 전술 설정이 만드는 경기 방식(플레이 스타일)을 다른 감독모드 구단주와 비교해 전술 권유에 더한다.
+  // 감독모드에서는 점유율이 높을수록 승률이 낮았으므로 상대 점유율의 "볼 점유" 규칙은 쓰지 않는다.
+  const managerStyle = mode.key === "manager" ? judgeManagerStyle(userId, await getManagerStyleRows(pool, matchType)) : null;
+  const advice = tacticAdvice(findings, mistakes, managerStyleAdvice(managerStyle), mode.key === "manager" ? ["oppPossession"] : []);
 
   const factors: Record<string, LossFactor[]> = {};
   for (const row of rows) if (row.result === "LOSE") factors[row.matchId] = classifyLoss(row, baselines);
@@ -189,7 +194,12 @@ async function loadDiagnosis(
     concededShortage: comparable(conceded)
       ? null
       : `실점 진단: 내 경기 ${conceded.mine?.games ?? 0} (${MIN_CONCEDED_GAMES} 필요) · 비교 경기 ${conceded.base?.games ?? 0} (${MIN_CONCEDED_BASE} 필요)`,
-    conceded: <ConcededDiagnosis profile={conceded} findings={findings} periods={periods} zones={shotZones} scope={concededScope} />,
+    conceded: (
+      <>
+        <ConcededDiagnosis profile={conceded} findings={findings} periods={periods} zones={shotZones} scope={concededScope} />
+        {mode.key === "manager" && <ManagerStyleDiagnosis style={managerStyle} games={rows.length} />}
+      </>
+    ),
     main: <OfficialDiagnosis {...props} />,
     more: <OfficialDiagnosis {...props} part="more" />,
     advice: (
