@@ -33,6 +33,28 @@ export async function currentDataVersion(pool: Pool): Promise<number | null> {
   return rows.length > 0 ? Number(rows[0].version) : null;
 }
 
+/**
+ * 캐시한 합계와 매번 읽는 유저 몫을 함께 쓰는 계산이 같은 데이터 버전을 보게 한다.
+ * 두 조회 사이에 경기가 들어오면(수집 중) 합계에는 없는 경기를 빼게 되므로, 앞뒤 버전이 다르면 다시 계산한다.
+ * 버전 테이블이 없거나 끝까지 바뀌면 마지막 결과를 쓴다.
+ */
+export async function sameVersion<T>(pool: Pool, compute: () => Promise<T>, attempts = 3): Promise<T> {
+  const version = async () => {
+    try {
+      return await currentDataVersion(pool);
+    } catch {
+      return null;
+    }
+  };
+  let result!: T;
+  for (let i = 0; i < attempts; i += 1) {
+    const before = await version();
+    result = await compute();
+    if (before === null || before === (await version())) return result;
+  }
+  return result;
+}
+
 /** name이 캐시 대상이면 저장된 결과를 쓰고, 없거나 데이터가 바뀌었으면 compute로 계산해 저장한다. */
 export async function cachedRows(pool: Pool, name: string, params: unknown[], compute: () => Promise<RowDataPacket[]>): Promise<RowDataPacket[]> {
   if (!CACHED_QUERIES.has(name) || disabled()) return compute();

@@ -11,7 +11,7 @@ import { MODE_LIST } from "../src/lib/modes";
 import { getConcededProfile, getLossBaselines } from "../src/lib/official";
 import { peerBand } from "../src/lib/tiers";
 
-/** 공식경기 등급 코드(작을수록 높은 등급). 구단주 화면은 내 등급 ± 구간을 기준으로 쓴다. */
+/** 등급 코드(작을수록 높은 등급, 공식경기·감독모드 공통). 구단주 화면은 내 등급 ± 구간을 기준으로 쓴다. */
 const DIVISIONS = Array.from({ length: 24 }, (_, i) => 800 + i * 100);
 
 async function main() {
@@ -23,13 +23,12 @@ async function main() {
       await getWinConditions(pool, mode.matchType);
       await getGlobalFirstGoal(pool, mode.matchType);
       await getConcededProfile(pool, "", mode.matchType, null);
-      if (mode.key === "official") {
-        for (const division of DIVISIONS) {
-          const band = peerBand(division)!;
-          await getWinConditions(pool, mode.matchType, band);
-          await getConcededProfile(pool, "", mode.matchType, band);
-          await getPeerComparison(pool, "", mode.matchType, band);
-        }
+      for (const division of DIVISIONS) {
+        const band = peerBand(division)!;
+        if (mode.key === "official") await getWinConditions(pool, mode.matchType, band);
+        // 감독모드도 같은 등급 코드로 구간 기준을 쓴다.
+        await getConcededProfile(pool, "", mode.matchType, band);
+        await getPeerComparison(pool, "", mode.matchType, band);
       }
       console.log(`${mode.label}: 기준값 캐시 채움`);
     }

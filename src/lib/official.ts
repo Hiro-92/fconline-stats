@@ -8,7 +8,7 @@ import type { TierRange } from "./tiers";
 import { cleanTraitName } from "./inven-player";
 import { MIN_STYLE_GAMES, type ManagerStyleRow } from "./manager-style";
 import { meanOf, sampleSdOf, subtractSums, toSums, type Sums } from "./moments";
-import { cachedRows } from "./query-cache";
+import { cachedRows, sameVersion } from "./query-cache";
 import type { ConcededKey, ConcededProfile, ConcededSide } from "./conceded";
 
 const cache = new Map<string, string>();
@@ -484,10 +484,11 @@ function toConcededSide(sums: Sums): ConcededSide | null {
 export async function getConcededProfile(pool: Pool, userId: string, matchType: number, range: TierRange | null): Promise<ConcededProfile> {
   const from = range?.from ?? null;
   const to = range?.to ?? null;
-  const [totals, rows] = await Promise.all([
+  // 합계(캐시)와 내 경기 몫이 같은 데이터 버전이어야 뺄셈이 맞다.
+  const [totals, rows] = await sameVersion(pool, () => Promise.all([
     run(pool, "conceded_totals", [matchType, matchType, from, from, to]),
     run(pool, "conceded_profile", [userId, matchType, userId, from, from, to]),
-  ]);
+  ]));
   const scope = (name: string) => toSums(rows.find((row) => row.scope === name), ["scope"]);
   const base = subtractSums(toSums(totals[0], ["scope"]), scope("touched"));
   return { mine: toConcededSide(scope("mine")), base: toConcededSide(base) };

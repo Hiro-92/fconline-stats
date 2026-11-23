@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { selectBestEleven, type BestSlot } from "./best-eleven";
 import { meanOf, sampleSdOf, subtractSums, toSums, type Sums } from "./moments";
-import { cachedRows } from "./query-cache";
+import { cachedRows, sameVersion } from "./query-cache";
 import type { TierRange } from "./tiers";
 
 const cache = new Map<string, string>();
@@ -532,10 +532,11 @@ function toPeerSide(sums: Sums): PeerSide | null {
  * 구간 평균은 구간 전체 합계(캐시)에서 내 경기 몫을 빼서 만들어, 화면을 열 때마다 구간 전체를 다시 읽지 않는다.
  */
 export async function getPeerComparison(pool: Pool, userId: string, matchType: number, range: TierRange): Promise<PeerComparison | null> {
-  const [totals, rows] = await Promise.all([
+  // 합계(캐시)와 내 경기 몫이 같은 데이터 버전이어야 뺄셈이 맞다.
+  const [totals, rows] = await sameVersion(pool, () => Promise.all([
     run(pool, "peer_totals", [matchType, range.from, range.to]),
     run(pool, "peer_compare", [userId, matchType, userId, range.from, range.to]),
-  ]);
+  ]));
   const who = (name: string) => toSums(rows.find((row) => row.who === name), ["who"]);
   const me = toPeerSide(who("me"));
   if (!me) return null;
