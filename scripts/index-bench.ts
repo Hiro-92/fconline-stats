@@ -12,12 +12,13 @@ import { splitSql } from "../src/lib/sql-split";
 
 const SOURCE = process.env.DB_NAME ?? "fconline";
 const BENCH = "fconline_bench";
-const TABLES = ["Users", "Seasons", "Players", "Matches", "Match_Details", "Match_Squad"];
+// Players·Player_Position_Ovr는 복제하지 않고 한 번만 복사한다(패인 기준값의 추정 전력 계산에 쓴다).
+const TABLES = ["Users", "Seasons", "Players", "Player_Position_Ovr", "Matches", "Match_Details", "Match_Squad"];
 
 const { values: args } = parseArgs({
   options: {
     nickname: { type: "string", default: "sample_user" },
-    scales: { type: "string", default: "1,10" },
+    scales: { type: "string", default: "1,4" },
     runs: { type: "string", default: "7" },
     mode: { type: "string" },
     keep: { type: "boolean", default: false },
@@ -42,6 +43,7 @@ const CURRENT: IndexDef[] = [
   { table: "Match_Details", name: "idx_details_formation", columns: "formation" },
   { table: "Match_Details", name: "idx_details_division", columns: "division" },
   { table: "Match_Squad", name: "idx_squad_spid", columns: "spid" },
+  { table: "Players", name: "idx_players_position", columns: "main_position" },
 ];
 
 /** 쿼리 조건을 보고 세운 가설. 측정으로 효과를 확인한다. */
@@ -132,6 +134,9 @@ function buildQueries(userId: string, positions: number[]): BenchQuery[] {
     { label: "자리별 평균(구간)", kind: "유저 조회", sql: f(analytics("slot_stats"), [t, from, from, to, positions, userId]) },
     { label: "같은 구간 비교", kind: "유저 조회", sql: f(analytics("peer_compare"), [t, userId, userId, from, to, userId]) },
     { label: "플레이 스타일", kind: "유저 조회", sql: f(analytics("play_style"), [t, userId]) },
+    // 11/23 추가: 진단 탭의 무거운 쿼리. 내 경기와 같은 모드 전체 경기를 함께 읽는다.
+    { label: "실점 진단(구간)", kind: "유저 조회", sql: f(analytics("conceded_profile"), [t, t, userId, from, from, to, userId]) },
+    { label: "미스 많은 자리(구간)", kind: "유저 조회", sql: f(analytics("position_mistakes"), [t, userId, userId, from, from, to, userId]) },
     { label: "전체 상성", kind: "전체 집계", sql: f(analytics("formation_matchup_global"), [t, null, null, null, null, null]) },
     { label: "전체 상성(구간)", kind: "전체 집계", sql: f(analytics("formation_matchup_global"), [t, from, from, to, from, to]) },
     { label: "승리 조건", kind: "전체 집계", sql: f(analytics("win_conditions"), [t, null, null, null, null, null]) },
@@ -142,6 +147,8 @@ function buildQueries(userId: string, positions: number[]): BenchQuery[] {
     { label: "베스트 11 후보", kind: "전체 집계", sql: f(analytics("best_eleven_candidates"), [t, "4-1-4-1", null, null, null, positions, 5]) },
     { label: "많이 출전한 선수", kind: "전체 집계", sql: f(analytics("player_usage"), [t, null, null, null, 20]) },
     { label: "가성비 랭킹", kind: "전체 집계", sql: f(analytics("player_value"), [t, null, null, null, 10, 10]) },
+    { label: "패인 기준값", kind: "전체 집계", sql: f(analytics("loss_baselines"), [t]) },
+    { label: "감독모드 플레이 스타일", kind: "전체 집계", sql: f(analytics("manager_style"), [t, 10]) },
   ];
 }
 
@@ -165,6 +172,7 @@ async function buildBench(connection: Connection, scale: number) {
   for (const statement of splitSql(readFileSync("sql/views.sql", "utf8"))) await connection.query(statement);
   await connection.query(`INSERT INTO Seasons SELECT * FROM ${SOURCE}.Seasons`);
   await connection.query(`INSERT INTO Players SELECT * FROM ${SOURCE}.Players`);
+  await connection.query(`INSERT INTO Player_Position_Ovr SELECT * FROM ${SOURCE}.Player_Position_Ovr`);
 
   await connection.query(`INSERT INTO Users SELECT * FROM ${SOURCE}.Users`);
   await connection.query(`INSERT INTO Matches SELECT * FROM ${SOURCE}.Matches`);
@@ -183,17 +191,26 @@ async function cloneOnce(connection: Connection, k: number, limitMatches?: numbe
      SELECT CONCAT(LEFT(user_id, 50), '${suffix}'), CONCAT(LEFT(nickname, 24), '${suffix}'), wins, draws, losses, last_synced_at
      FROM ${SOURCE}.Users${sampledUsers}`,
   );
-  await connection.query(`INSERT INTO Matches (match_id, match_type, match_date) SELECT CONCAT(match_id, '${suffix}'), match_type, match_date FROM ${SOURCE}.Matches${sample}`);
-  await connection.query(
-    `INSERT INTO Match_Details (match_id, user_id, result, division, match_end_type, formation, possession, goals, own_goals, shootout_score, goal_times, shots, effective_shots, pass_try, pass_success, tackle_try, tackle_success, fouls)
-     SELECT CONCAT(match_id, '${suffix}'), CONCAT(LEFT(user_id, 50), '${suffix}'), result, division, match_end_type, formation, possession, goals, own_goals, shootout_score, goal_times, shots, effective_shots, pass_try, pass_success, tackle_try, tackle_success, fouls
-     FROM ${SOURCE}.Match_Details${sample}`,
-  );
-  await connection.query(
-    `INSERT INTO Match_Squad (match_id, user_id, spid, position, rating)
-     SELECT CONCAT(match_id, '${suffix}'), CONCAT(LEFT(user_id, 50), '${suffix}'), spid, position, rating
-     FROM ${SOURCE}.Match_Squad${sample}`,
-  );
+  // 상세 수집 여부(detail_level)·세부 스탯까지 모든 컬럼을 복제해, 진단 쿼리가 복제 경기도 실제 경기처럼 읽게 한다.
+  for (const table of ["Matches", "Match_Details", "Match_Squad"]) {
+    const columns = await columnsOf(connection, table);
+    const select = columns.map((column) =>
+      column === "match_id" ? `CONCAT(match_id, '${suffix}')` : column === "user_id" ? `CONCAT(LEFT(user_id, 50), '${suffix}')` : `\`${column}\``,
+    );
+    await connection.query(`INSERT INTO ${table} (${columns.map((column) => `\`${column}\``).join(", ")}) SELECT ${select.join(", ")} FROM ${SOURCE}.${table}${sample}`);
+  }
+}
+
+const columnCache = new Map<string, string[]>();
+async function columnsOf(connection: Connection, table: string): Promise<string[]> {
+  if (!columnCache.has(table)) {
+    const [rows] = await connection.query<RowDataPacket[]>(
+      "SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND EXTRA NOT LIKE '%GENERATED%' ORDER BY ORDINAL_POSITION",
+      [SOURCE, table],
+    );
+    columnCache.set(table, rows.map((row) => row.name as string));
+  }
+  return columnCache.get(table)!;
 }
 
 async function applyIndexes(connection: Connection, wanted: IndexDef[]) {
@@ -300,7 +317,7 @@ async function main() {
     `- 시간: 버퍼 풀을 채우려고 한 번 실행한 뒤 ${runs}회 실행한 중앙값(ms). 결과를 받는 시간까지 포함한다.`,
     "- 읽은 행: 세션 `Handler_read*` 증가량의 합. PC 성능과 무관해 시간보다 안정적이다. 내부 임시 테이블을 읽은 양도 포함된다.",
     `- 쓰기 비용: 200경기(양 팀 기록과 선수 기록 포함)를 한 트랜잭션에 넣는 시간의 ${WRITE_RUNS}회 중앙값. 측정 후 되돌린다.`,
-    `- 대상 유저는 어느 규모에서나 같고, 모드는 ${parseMode(args.mode).label}이다. 10배 규모는 실제 경기를 복제한 합성 데이터로, 값의 분포는 실제와 같지만 경기 내용이 늘어난 것은 아니다.`,
+    `- 대상 유저는 어느 규모에서나 같고, 모드는 ${parseMode(args.mode).label}이다. 2배 이상 규모는 실제 경기를 복제한 합성 데이터로, 값의 분포는 실제와 같지만 경기 내용이 늘어난 것은 아니다.`,
     "",
   ];
   const planLines: string[] = ["EXPLAIN ANALYZE 원본. 유저 ID는 <user>로 바꿨다.", ""];
