@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { classifyLoss, summarizeLosses, type Baselines, type MatchRow } from "./loss-factors";
+import { classifyLoss, decisivePowerGap, summarizeLosses, type Baselines, type MatchRow, type PowerGapBucket } from "./loss-factors";
 import { activeTeamColors, colorChanges, keepsTeamColor, positionFamily, recommendForSlot, strongStyles, type Candidate, type LineupCard, type TeamColorRule } from "./recommendation";
 
-const base: Baselines = { games: 100, effectiveSd: 2, shotsSd: 3, passRateSd: 5, tackleRateSd: 10, powerGames: 100, powerSd: 4 };
+// 전력 차 2~5 구간은 강한 팀이 무승부 뺀 경기의 55%만 이겨 승패를 가르지 않고, 5 이상은 75%를 이긴다.
+const gaps: PowerGapBucket[] = [
+  { label: "2 미만", min: 0, max: 2, games: 100, wins: 40, losses: 40 },
+  { label: "2~5", min: 2, max: 5, games: 100, wins: 44, losses: 36 },
+  { label: "5 이상", min: 5, max: null, games: 100, wins: 60, losses: 20 },
+];
+const base: Baselines = { games: 100, effectiveSd: 2, shotsSd: 3, passRateSd: 5, tackleRateSd: 10, powerGames: 100, powerSd: 4, gaps };
 
 function row(overrides: Partial<MatchRow> = {}): MatchRow {
   return {
@@ -22,10 +28,22 @@ describe("패인 판정", () => {
     expect(factors[0].severity).toBe(2);
   });
 
-  it("상대 전력이 크게 높으면 전력 열세를 낸다", () => {
+  it("상대 전력이 높고 그 전력 차 구간에서 강한 팀이 실제로 많이 이겼으면 전력 열세를 낸다", () => {
     const factors = classifyLoss(row({ power: 110, oppPower: 120 }), base);
     expect(factors[0]).toMatchObject({ key: "power", severity: 2.5 });
     expect(factors[0].detail).toContain("110.0 : 120.0");
+    expect(factors[0].detail).toContain("전력 차 5 이상 경기에서 강한 팀 승 75%");
+  });
+
+  it("전력 차가 승패를 가르지 않은 구간이면 표준편차로 크게 벌어져도 전력 열세를 내지 않는다", () => {
+    // 차이 4 / 표준편차 4 = 1배지만 2~5 구간은 강한 팀 승 55%다.
+    expect(classifyLoss(row({ power: 116, oppPower: 120 }), base).map((factor) => factor.key)).not.toContain("power");
+    // 경기 수가 모자란 구간도 믿지 않는다.
+    const thin = gaps.map((gap) => ({ ...gap, games: gap.min === 5 ? 20 : gap.games }));
+    expect(classifyLoss(row({ power: 110, oppPower: 120 }), { ...base, gaps: thin }).map((factor) => factor.key)).not.toContain("power");
+    // 내가 더 강했으면 내지 않는다.
+    expect(decisivePowerGap({ power: 120, oppPower: 110 }, gaps)).toBeNull();
+    expect(classifyLoss(row({ power: 110, oppPower: 120 }), { ...base, gaps: undefined }).map((factor) => factor.key)).not.toContain("power");
   });
 
   it("전력을 모르면 전력 항목을 내지 않는다", () => {

@@ -4,8 +4,8 @@ import { MoreList, MoreRows } from "./Disclosure";
 import { PlayerFace } from "./PlayerFace";
 import { Explain, Section } from "./Explain";
 import { formatBp, positionName } from "@/lib/format";
-import { summarizeLosses, type Baselines, type MatchRow } from "@/lib/loss-factors";
-import type { ControllerRecord, PositionMistake, PowerGapBucket, ShotZone, StreakRecord } from "@/lib/official";
+import { decisivePowerGap, MIN_GAP_GAMES, POWER_EDGE, powerDecides, strongerWinShare, summarizeLosses, type Baselines, type MatchRow, type PowerGapBucket } from "@/lib/loss-factors";
+import type { ControllerRecord, PositionMistake, ShotZone, StreakRecord } from "@/lib/official";
 import { ovrAt, STYLE_LABELS, type ActiveColor, type LineupCard, type Recommendation, type RecommendOutput, type StyleKey } from "@/lib/recommendation";
 import { CONFIDENCE_LABELS, MIN_STATS_APPS, MIN_STATS_USERS, type RecruitExplanation } from "@/lib/recruit-explain";
 
@@ -44,7 +44,6 @@ interface Props {
 }
 
 const MIN_LOSSES = 3;
-const MIN_GAP_GAMES = 30;
 
 /**
  * part="main"은 진단 탭에 펼쳐 둘 핵심(패인·미스), "more"는 접어 둘 부가 진단(전력 차이·경기 패턴),
@@ -176,12 +175,17 @@ function LossSummary({ rows, baselines }: { rows: MatchRow[]; baselines: Baselin
             </ul>
           )}
           <Explain className="mt-2">
-            <p>패배마다 두 팀의 차이를 전체 공식경기의 평소 차이와 비교해, 크게 벌어진 항목만 패인 후보로 냅니다. 원인을 단정하지는 않습니다.</p>
+            <p>패배마다 두 팀의 차이를 같은 모드 전체 경기의 평소 차이와 비교해, 크게 벌어진 항목만 패인 후보로 냅니다. 상대 전력 우위는 전력 차가 실제로 승패를 갈랐던 구간에서만 냅니다. 원인을 단정하지는 않습니다.</p>
           </Explain>
         </>
       )}
     </section>
   );
+}
+
+function shareText(gap: PowerGapBucket): string {
+  const share = strongerWinShare(gap);
+  return share === null ? "-" : `${(100 * share).toFixed(0)}%`;
 }
 
 function average(values: number[]): number | null {
@@ -193,10 +197,9 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
   const myPower = average(compared.map((row) => row.power!));
   const oppPower = average(compared.map((row) => row.oppPower!));
   const valued = rows.filter((row) => row.squadValue !== null && row.oppSquadValue !== null);
-  const outmatched = baselines.powerSd
-    ? rows.filter((row) => row.result === "LOSE" && row.power !== null && row.oppPower !== null && row.oppPower - row.power >= baselines.powerSd! * 0.75).length
-    : 0;
+  const outmatched = rows.filter((row) => row.result === "LOSE" && decisivePowerGap(row, baselines.gaps)).length;
   const gaps = baselines.gaps.filter((gap) => gap.games > 0);
+  const decidingGaps = gaps.filter(powerDecides);
 
   return (
     <section className="panel">
@@ -212,7 +215,7 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
               <dd className="text-xs text-muted">{compared.length}경기</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted">상대 전력이 크게 높았던 패배</dt>
+              <dt className="text-xs text-muted">전력 차로 갈렸을 만한 패배</dt>
               <dd className="num mt-2 text-xl text-fg md:text-[22px]">{outmatched}경기</dd>
               <dd className="text-xs text-muted">전체 패배 {rows.filter((row) => row.result === "LOSE").length}경기 중</dd>
             </div>
@@ -229,7 +232,7 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
             </div>
           </dl>
           {gaps.some((gap) => gap.games >= MIN_GAP_GAMES) && (
-            <Section title="전력 차이가 승패를 얼마나 가르나 (전체 공식경기)" className="mt-3">
+            <Section title="전력 차이가 승패를 얼마나 가르나 (이 모드 전체 경기)" className="mt-3">
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-muted">
                   <tr>
@@ -237,6 +240,7 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
                     <th scope="col" className="py-1 pl-3 text-right font-normal">경기</th>
                     <th scope="col" className="py-1 pl-3 text-right font-normal">높은 팀 승률</th>
                     <th scope="col" className="py-1 pl-3 text-right font-normal">높은 팀 패율</th>
+                    <th scope="col" className="py-1 pl-3 text-right font-normal">무승부 뺀 높은 팀 승</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -246,14 +250,21 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
                       <td className="py-1.5 pl-3 text-right">{gap.games}</td>
                       <td className="py-1.5 pl-3 text-right">{((100 * gap.wins) / gap.games).toFixed(1)}%</td>
                       <td className="py-1.5 pl-3 text-right">{((100 * gap.losses) / gap.games).toFixed(1)}%</td>
+                      <td className={`py-1.5 pl-3 text-right ${powerDecides(gap) ? "font-semibold text-fg" : ""}`}>{shareText(gap)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="mt-1 text-xs text-muted">흐리게 표시한 구간은 {MIN_GAP_GAMES}경기 미만입니다.</p>
+              <p className="mt-1 text-xs text-muted">
+                흐리게 표시한 구간은 {MIN_GAP_GAMES}경기 미만입니다.{" "}
+                {decidingGaps.length === 0
+                  ? "이 모드에서는 전력 차가 승패를 가른 구간이 아직 없어 '상대 전력 우위'를 패인으로 내지 않습니다."
+                  : `전력 차 ${decidingGaps.map((gap) => gap.label).join(", ")} 구간에서만 '상대 전력 우위'를 패인으로 냅니다.`}
+              </p>
             </Section>
           )}
           <Explain className="mt-2">
+            <p>&apos;상대 전력 우위&apos;는 상대가 더 강했고, 그 전력 차 구간에서 무승부를 뺀 경기의 {Math.round(POWER_EDGE * 100)}% 이상을 강한 팀이 이겼을 때({MIN_GAP_GAMES}경기 이상)만 패인으로 냅니다. 강한 팀이 조금 더 이기는 정도로는 패인으로 보지 않습니다. 구간별 실제 승률은 위 표에 있습니다. 데이터가 쌓여 구간 승률이 바뀌면 기준도 따라 바뀝니다.</p>
             <p>추정 전력은 선발 11명의 뛴 자리 OVR + 강화 보너스 + 적응도 보너스의 평균입니다. 적응도는 인게임 스쿼드 메이커처럼 양 팀 모두 Lv.5(+4)로 둡니다. 집중훈련과 팀컬러는 넣지 않습니다. 선발 가치는 선발 11명의 시세 합계이며, 등록 선수 50명을 합한 인게임 구단가치와 다릅니다.</p>
             {valued.length === 0 && <p>선발 11명의 최근 시세를 모두 아는 경기가 없습니다. 인벤에 +11 이상 시세가 없고 90일이 넘은 시세는 쓰지 않기 때문입니다. 거래 기록을 수집하면 채워질 수 있습니다.</p>}
           </Explain>

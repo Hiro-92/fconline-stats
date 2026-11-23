@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Pool, RowDataPacket } from "mysql2/promise";
-import type { Baselines, MatchRow } from "./loss-factors";
+import type { Baselines, MatchRow, PowerGapBucket } from "./loss-factors";
 import { positionFamily, type Candidate, type LineupCard, type StyleKey, type StyleProfile, type TeamColorRule } from "./recommendation";
 import type { TierRange } from "./tiers";
 import { cleanTraitName } from "./inven-player";
@@ -90,13 +90,7 @@ export async function getPendingDetailCount(pool: Pool, userId: string, matchTyp
   return Number(rows[0].n);
 }
 
-export interface PowerGapBucket {
-  label: string;
-  games: number;
-  /** 전력이 높은 팀의 결과 */
-  wins: number;
-  losses: number;
-}
+export type { PowerGapBucket };
 
 export interface LossBaselines extends Baselines {
   gaps: PowerGapBucket[];
@@ -104,8 +98,10 @@ export interface LossBaselines extends Baselines {
 
 export async function getLossBaselines(pool: Pool, matchType: number): Promise<LossBaselines> {
   const [row] = await run(pool, "loss_baselines", [matchType]);
-  const bucket = (label: string, key: string): PowerGapBucket => ({
+  const bucket = (label: string, key: string, min: number, max: number | null): PowerGapBucket => ({
     label,
+    min,
+    max,
     games: Number(row[`${key}_games`] ?? 0),
     wins: Number(row[`${key}_wins`] ?? 0),
     losses: Number(row[`${key}_losses`] ?? 0),
@@ -118,7 +114,7 @@ export async function getLossBaselines(pool: Pool, matchType: number): Promise<L
     tackleRateSd: num(row.tackle_rate_sd),
     powerGames: Number(row.power_games ?? 0),
     powerSd: num(row.power_sd),
-    gaps: [bucket("2 미만", "gap0"), bucket("2~5", "gap1"), bucket("5~10", "gap2"), bucket("10 이상", "gap3")],
+    gaps: [bucket("2 미만", "gap0", 0, 2), bucket("2~5", "gap1", 2, 5), bucket("5~10", "gap2", 5, 10), bucket("10 이상", "gap3", 10, null)],
   };
 }
 

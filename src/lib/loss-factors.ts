@@ -37,6 +37,44 @@ export interface Baselines {
   tackleRateSd: number | null;
   powerGames: number;
   powerSd: number | null;
+  /** 전력 차 구간별 결과. 없으면 전력 항목을 내지 않는다. */
+  gaps?: PowerGapBucket[];
+}
+
+/** 같은 모드 전체 경기를 두 팀 전력 차(절댓값)로 나눈 구간. 결과는 전력이 높은 팀 기준이다. */
+export interface PowerGapBucket {
+  label: string;
+  /** 구간 하한(이상)과 상한(미만). 상한이 없으면 null이다. */
+  min: number;
+  max: number | null;
+  games: number;
+  wins: number;
+  losses: number;
+}
+
+/** 구간 승률을 믿을 최소 경기 수 */
+export const MIN_GAP_GAMES = 30;
+/** 승부가 난 경기에서 강한 팀이 이만큼 이겨야 "전력 차로 갈렸다"고 본다. */
+export const POWER_EDGE = 0.6;
+
+/** 승부가 난 경기(무승부 제외) 중 강한 팀이 이긴 비율 */
+export function strongerWinShare(bucket: PowerGapBucket): number | null {
+  const decided = bucket.wins + bucket.losses;
+  return decided === 0 ? null : bucket.wins / decided;
+}
+
+/** 이 구간에서 전력 차가 실제로 승패를 갈랐는가 */
+export function powerDecides(bucket: PowerGapBucket): boolean {
+  return bucket.games >= MIN_GAP_GAMES && (strongerWinShare(bucket) ?? 0) >= POWER_EDGE;
+}
+
+/** 상대가 더 강했고, 그 전력 차 구간에서 전력이 승패를 갈랐던 경기면 그 구간을 낸다. */
+export function decisivePowerGap(row: Pick<MatchRow, "power" | "oppPower">, gaps: PowerGapBucket[] | undefined): PowerGapBucket | null {
+  if (!gaps || row.power === null || row.oppPower === null) return null;
+  const gap = row.oppPower - row.power;
+  if (gap <= 0) return null;
+  const bucket = gaps.find((b) => gap >= b.min && (b.max === null || gap < b.max));
+  return bucket && powerDecides(bucket) ? bucket : null;
 }
 
 export type LossFactorKey = "power" | "pass" | "chances" | "finishing" | "defense" | "tackle" | "red";
@@ -68,8 +106,12 @@ export function classifyLoss(row: MatchRow, base: Baselines): LossFactor[] {
     if (severity !== null && severity >= MIN_SEVERITY) factors.push({ key, label, detail, severity });
   };
 
-  if (base.powerGames >= MIN_BASELINE_GAMES) {
-    add("power", "상대 전력 우위", `추정 전력 ${one(row.power ?? 0)} : ${one(row.oppPower ?? 0)}`, z(row.power, row.oppPower, base.powerSd));
+  // 전력 차는 같은 모드 전체에서 그 차이 구간의 강한 팀이 실제로 많이 이겼을 때만 패인으로 낸다.
+  // 공식경기처럼 전력 차가 승패를 거의 가르지 않는 모드에서는 차이가 커 보여도 내지 않는다.
+  const decisive = base.powerGames >= MIN_BASELINE_GAMES ? decisivePowerGap(row, base.gaps) : null;
+  if (decisive) {
+    const share = Math.round(100 * strongerWinShare(decisive)!);
+    add("power", "상대 전력 우위", `추정 전력 ${one(row.power ?? 0)} : ${one(row.oppPower ?? 0)} · 전력 차 ${decisive.label} 경기에서 강한 팀 승 ${share}%`, z(row.power, row.oppPower, base.powerSd));
   }
   add("pass", "패스 미스", `패스 성공률 ${one(row.passRate ?? 0)}% : ${one(row.oppPassRate ?? 0)}%`, z(row.passRate, row.oppPassRate, base.passRateSd));
   add("chances", "공격 기회 부족", `유효 슈팅 ${row.effectiveShots} : ${row.oppEffectiveShots}`, z(row.effectiveShots, row.oppEffectiveShots, base.effectiveSd));
