@@ -28,6 +28,20 @@ SELECT @total;
 -- 3) plan_report: 결과 집합 2개(자리별 현재·계획 선수 / 급여·전력 요약)
 CALL plan_report(@uid, @plan);
 
+-- 3-1) set_plan_formation: 포메이션을 바꾸고 선발마다 새 자리를 정한다.
+-- 위에서 바꾼 ST 자리의 선수를 같은 역할군(공격수)의 빈자리로 옮긴다. 나머지 선수는 자리를 그대로 둔다.
+SET @form = (SELECT formation FROM Match_Details WHERE match_id = @base AND user_id = @uid);
+SET @newpos = (SELECT n.p FROM JSON_TABLE('[20,21,22,24,25,26]', '$[*]' COLUMNS (p INT PATH '$')) AS n
+               WHERE n.p NOT IN (SELECT position FROM Match_Squad WHERE match_id = @base AND user_id = @uid)
+               ORDER BY n.p LIMIT 1);
+SET @layout = (SELECT JSON_ARRAYAGG(JSON_ARRAY(position, IF(position = @pos, @newpos, position)))
+               FROM Match_Squad WHERE match_id = @base AND user_id = @uid AND position <> 28);
+SELECT @form, @pos AS from_position, @newpos AS to_position;
+CALL set_plan_formation(@uid, @plan, @form, @layout);
+-- 저장되는 것은 자리가 바뀐 선발뿐이다(1행). plan_report는 새 자리 기준으로 OVR을 다시 계산한다.
+SELECT slot, position FROM Squad_Plan_Positions WHERE plan_id = @plan;
+CALL plan_report(@uid, @plan);
+
 -- 4) 예외 처리: 모두 SQLSTATE 45000과 이유를 돌려주고, 트랜잭션이 롤백되어 계획은 바뀌지 않는다.
 CALL set_plan_change(@uid, @plan, @pos, @pricey, @total);       -- 급여 한도 초과
 CALL set_plan_change(@uid, @plan, 0, @cheap, @total);           -- GK 자리에 공격수
