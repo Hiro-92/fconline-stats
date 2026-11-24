@@ -12,6 +12,7 @@ import { buildFindings, comparable, MIN_CONCEDED_BASE, type ConcededFinding } fr
 import { getAdminPool } from "../src/lib/db";
 import { MODE_LIST } from "../src/lib/modes";
 import { getConcededProfile, getPositionMistakes, MIN_POSITION_BASE, type PositionMistake } from "../src/lib/official";
+import { MISTAKE_DIRECTION } from "../src/lib/position-mistakes";
 import { peerBand, type TierRange } from "../src/lib/tiers";
 
 process.env.QUERY_CACHE = "off";
@@ -167,6 +168,18 @@ async function main() {
       }
       report[mode.key] = summary;
       console.log(`${mode.label}: 구단주 ${users.length}명 완료`);
+      // 화면 설명에 쓰는 방향 일치 값(src/lib/position-mistakes.ts)과 다르면 바꿀 값을 알린다.
+      const shares = Object.values(splits)
+        .map((acc) => direction(acc.gap, acc.high).otherSideHigher)
+        .filter((value): value is number => value !== null)
+        .map((value) => Math.round(100 * value));
+      if (shares.length > 0) {
+        const measured = { low: Math.min(...shares), high: Math.max(...shares), owners: users.length };
+        const shown = MISTAKE_DIRECTION[mode.key];
+        if (!shown || shown.low !== measured.low || shown.high !== measured.high || shown.owners !== measured.owners) {
+          console.log(`  화면 값과 다름: MISTAKE_DIRECTION.${mode.key}를 ${JSON.stringify(measured)}로 바꾸세요(지금 ${JSON.stringify(shown ?? null)}).`);
+        }
+      }
     }
     const out = process.argv.includes("--out") ? process.argv[process.argv.indexOf("--out") + 1] : null;
     const text = JSON.stringify(report, null, 2);

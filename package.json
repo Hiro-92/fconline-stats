@@ -19,6 +19,7 @@
     "db:users": "tsx scripts/db-users.ts",
     "cache:warm": "tsx scripts/cache-warm.ts",
     "check:stability": "tsx scripts/diagnosis-stability.ts",
+    "check:mistake-threshold": "tsx scripts/mistake-threshold.ts",
     "backfill:details": "tsx scripts/backfill-details.ts",
     "collect:trades": "tsx scripts/collect-trades.ts",
     "inven:players": "tsx scripts/inven-players.ts",
