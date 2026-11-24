@@ -7,6 +7,7 @@ import { formatBp, positionName } from "@/lib/format";
 import { decisivePowerGap, MIN_GAP_GAMES, POWER_EDGE, powerDecides, strongerWinShare, summarizeLosses, type Baselines, type MatchRow, type PowerGapBucket } from "@/lib/loss-factors";
 import type { ControllerRecord, PositionMistake, ShotZone, StreakRecord } from "@/lib/official";
 import { ovrAt, STYLE_LABELS, type ActiveColor, type LineupCard, type Recommendation, type RecommendOutput, type StyleKey } from "@/lib/recommendation";
+import { CLEAR_MISTAKE_Z, MISTAKE_DIRECTION } from "@/lib/position-mistakes";
 import { CONFIDENCE_LABELS, MIN_STATS_APPS, MIN_STATS_USERS, type RecruitExplanation } from "@/lib/recruit-explain";
 
 interface SlotPlan {
@@ -68,7 +69,7 @@ export function OfficialDiagnosis({ part = "main", ...props }: Props & { part?: 
       )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <LossSummary rows={props.rows} baselines={props.baselines} />
-        <MistakeTable mistakes={props.mistakes} scope={props.mistakeScope} />
+        <MistakeTable mistakes={props.mistakes} scope={props.mistakeScope} mode={props.mode} modeLabel={props.modeLabel} />
       </div>
     </div>
   );
@@ -281,7 +282,8 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
   );
 }
 
-function MistakeTable({ mistakes, scope }: { mistakes: PositionMistake[]; scope: string }) {
+function MistakeTable({ mistakes, scope, mode, modeLabel }: { mistakes: PositionMistake[]; scope: string; mode: string; modeLabel: string }) {
+  const direction = MISTAKE_DIRECTION[mode];
   return (
     <section className="panel">
       <h2 className="panel-title mb-3">미스가 많은 자리</h2>
@@ -323,6 +325,13 @@ function MistakeTable({ mistakes, scope }: { mistakes: PositionMistake[]; scope:
       )}
       <Explain className="mt-2">
         <p>경기당 패스 실패 + 공 경합 실패 + 드리블 실패입니다. 선수 이름은 그 자리에서 가장 많이 뛴 선수입니다(출전 수가 같으면 더 최근 선수). 자리마다 공을 다루는 양이 달라 {scope} 같은 자리 평균과 비교합니다. 내가 뛴 경기는 평균에서 뺍니다. 미스가 뚜렷이 많은 자리, 평균과 차이가 큰 자리 순으로 보여 줍니다.</p>
+        <p>&apos;미스 많음&apos;은 평균과의 차이가 표본 오차의 {CLEAR_MISTAKE_Z}배 이상일 때입니다. 우연히 많아 보이는 경우를 줄이려고 경기 수가 적으면 더 큰 차이가 있어야 합니다.</p>
+        {direction && (
+          <p>
+            검증: {modeLabel} 구단주 {direction.owners}명의 경기를 반으로 나눠 따로 판정하면, 한쪽에서 &apos;미스 많음&apos;인 자리는 다른 쪽에서도 같은 자리 평균보다 미스가 많았습니다({direction.low}~{direction.high}%, 우연이면 50%).
+            {mode === "manager" && " 감독모드는 선수를 AI가 움직여 구단주 사이 차이가 작으므로 공식경기보다 약한 신호로 보세요."}
+          </p>
+        )}
       </Explain>
     </section>
   );

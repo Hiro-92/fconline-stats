@@ -7,6 +7,7 @@ import { positionFamily, type Candidate, type LineupCard, type StyleKey, type St
 import type { TierRange } from "./tiers";
 import { cleanTraitName } from "./inven-player";
 import { MIN_STYLE_GAMES, type ManagerStyleRow } from "./manager-style";
+import { CLEAR_MISTAKE_Z } from "./position-mistakes";
 import { meanOf, sampleSdOf, subtractSums, toSums, type Sums } from "./moments";
 import { cachedRows, sameVersion } from "./query-cache";
 import type { ConcededKey, ConcededProfile, ConcededSide } from "./conceded";
@@ -145,7 +146,6 @@ export interface PositionMistake {
 
 export const MIN_POSITION_GAMES = 5;
 export const MIN_POSITION_BASE = 30;
-const CLEAR_Z = 2;
 
 export async function getPositionMistakes(pool: Pool, userId: string, matchType: number, range: TierRange | null): Promise<PositionMistake[]> {
   const from = range?.from ?? null;
@@ -180,7 +180,7 @@ export async function getPositionMistakes(pool: Pool, userId: string, matchType:
         basePassRate: num(row.base_pass_rate),
         baseRating: num(row.base_rating),
         gap,
-        clearlyHigh: gap !== null && error !== null && error > 0 && gap / error >= CLEAR_Z,
+        clearlyHigh: gap !== null && error !== null && error > 0 && gap / error >= CLEAR_MISTAKE_Z,
       };
     })
     .sort((a, b) => (b.gap ?? -Infinity) - (a.gap ?? -Infinity));

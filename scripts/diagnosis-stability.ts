@@ -69,6 +69,16 @@ function pearson(pairs: [number, number][]): number | null {
   return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null;
 }
 
+/** 한쪽 절반에서 '미스 많음'인 자리가 다른 쪽에서도 평균보다 미스가 많은(차이 > 0) 비율. 우연이면 약 50%다. */
+function direction(gaps: [number, number][], flags: [boolean, boolean][]) {
+  const other: number[] = [];
+  flags.forEach(([a, b], i) => {
+    if (a) other.push(gaps[i][1]);
+    if (b) other.push(gaps[i][0]);
+  });
+  return { flagged: other.length, otherSideHigher: round(other.length > 0 ? other.filter((gap) => gap > 0).length / other.length : null, 3) };
+}
+
 /** 두 절반의 판정(참/거짓) 쌍에서 재현율·기저율·카파 */
 function agreement(pairs: [boolean, boolean][]) {
   const n = pairs.length;
@@ -106,9 +116,9 @@ async function main() {
           [mode.matchType, userId],
         );
         const ids = matches.map((row) => String(row.match_id));
-        // 화면과 같은 비교 구간: 최근 등급 ± 구간(감독모드는 등급이 없어 전 등급)
+        // 화면과 같은 비교 구간: 최근 등급 ± 구간. 두 모드 모두 등급이 있고, 등급을 모르면 전 등급이다.
         const latest = matches.at(-1)?.division;
-        const band = mode.key === "official" && latest !== null && latest !== undefined ? peerBand(Number(latest)) : null;
+        const band = latest !== null && latest !== undefined ? peerBand(Number(latest)) : null;
 
         const full = await diagnose(pool, userId, mode.matchType, band, ids);
         fullRows += full.findings.length;
@@ -152,6 +162,7 @@ async function main() {
           anyConcededWorse: Object.fromEntries(Object.entries(agreement(acc.anyFinding)).map(([k, v]) => [k, typeof v === "number" ? round(v, 3) : v])),
           mistakeGap: { r: round(pearson(acc.gap)), pairs: acc.gap.length },
           mistakeHigh: Object.fromEntries(Object.entries(agreement(acc.high)).map(([k, v]) => [k, typeof v === "number" ? round(v, 3) : v])),
+          mistakeDirection: direction(acc.gap, acc.high),
         };
       }
       report[mode.key] = summary;
