@@ -92,7 +92,8 @@ describe("경기 행과 전력", () => {
     await pool.query("INSERT INTO Player_Prices (spid, grade, source, price, price_date) VALUES (100, 11, 'trade', 5000, CURDATE())");
     const [row] = await getMatchRows(pool, "a", 50, 10);
     expect(row.squadValue).toBe(5000 + 1000 + 100 * 9);
-    expect(row.valueFloored).toBe(true);
+    expect(row.valueFloored).toBe(1); // 101번 한 명
+    expect(row.oppValueFloored).toBe(0);
 
     // +10 시세도 없으면 계산할 수 없다.
     await pool.query("DELETE FROM Player_Prices WHERE spid = 101 AND grade = 10");

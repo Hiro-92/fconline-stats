@@ -25,8 +25,9 @@ export interface MatchRow {
   /** 선발 11명 시세를 모두 알 때만 값이 있다. +11 이상 선수를 +10 시세로 친 경우가 있어 하한이다. */
   squadValue: number | null;
   oppSquadValue: number | null;
-  /** 어느 한 팀이라도 +11 이상 선수를 +10 시세로 쳤는가(선발 가치가 하한인가) */
-  valueFloored?: boolean;
+  /** 팀마다 +11 이상인데 그 단계 시세가 없어 +10 시세로 친 선수 수. 많을수록 그 팀 가치가 더 낮게 나온다. */
+  valueFloored?: number;
+  oppValueFloored?: number;
   salaryTotal: number | null;
   oppSalaryTotal: number | null;
 }
