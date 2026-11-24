@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import mysql, { type Connection, type RowDataPacket } from "mysql2/promise";
 import { connectionOptions } from "../src/lib/db";
+import { nextUserSql } from "../src/lib/ingest";
 import { parseMode } from "../src/lib/modes";
 import { splitSql } from "../src/lib/sql-split";
 
@@ -90,23 +91,16 @@ function buildQueries(userId: string, positions: number[]): BenchQuery[] {
       kind: "유저 조회",
       sql: f("SELECT user_id FROM Users WHERE nickname = ? AND last_synced_at >= UTC_TIMESTAMP() - INTERVAL 5 MINUTE ORDER BY last_synced_at DESC LIMIT 1", [args.nickname]),
     },
+    // 수집 스크립트의 nextUserToSync와 같은 SQL이다(11/24부터 모드 필터, 검색 유저 우선, 최근 등장 순).
     {
       label: "다음 수집 유저",
       kind: "수집",
-      sql: "SELECT u.user_id, u.nickname FROM Users u ORDER BY u.last_synced_at IS NOT NULL, u.last_synced_at, u.user_id LIMIT 1",
+      sql: f(nextUserSql(false), [t, t]),
     },
     {
       label: "다음 수집 유저(구간)",
       kind: "수집",
-      sql: f(
-        `SELECT u.user_id, u.nickname FROM Users u
-         WHERE EXISTS (
-           SELECT 1 FROM Match_Details d JOIN Matches m ON m.match_id = d.match_id
-           WHERE d.user_id = u.user_id AND d.division BETWEEN ? AND ? AND m.match_type = ?)
-         ORDER BY u.last_synced_at IS NOT NULL, u.last_synced_at, u.user_id
-         LIMIT 1`,
-        [from, 2300, t],
-      ),
+      sql: f(nextUserSql(true), [t, from, 2300, t]),
     },
     {
       label: "최근 경기 목록",

@@ -70,7 +70,7 @@ async function main() {
 
     const maxUsers = values["max-users"] ? Number(values["max-users"]) : Infinity;
     for (let processed = 0; processed < maxUsers; processed++) {
-      const next = await nextUserToSync(pool, range, mode.matchType);
+      const next = await nextUserToSync(pool, mode.matchType, range);
       if (!next) {
         console.log(range ? "해당 등급 구간에서 수집할 유저가 없습니다. --seed로 그 구간의 유저를 지정하세요." : "수집할 유저가 없습니다. --seed로 시작 유저를 지정하세요.");
         break;

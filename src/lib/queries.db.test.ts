@@ -139,33 +139,63 @@ describe("nextUserToSync", () => {
 
   it("아직 수집하지 않은 유저를 먼저 고른다", async () => {
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id IN ('a', 'b', 'd')");
-    expect((await nextUserToSync(pool))?.userId).toBe("c");
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("c");
   });
 
   it("모두 수집했으면 가장 오래전 유저를 고른다", async () => {
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP()");
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE user_id = 'b'");
-    expect((await nextUserToSync(pool))?.userId).toBe("b");
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("b");
   });
 
   it("등급 구간 밖이거나 등급 기록이 없는 유저는 고르지 않는다", async () => {
     const range = { from: 1700, to: 2000 };
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id = 'a'");
-    expect((await nextUserToSync(pool, range))?.userId).toBe("b");
+    expect((await nextUserToSync(pool, 50, range))?.userId).toBe("b");
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE user_id = 'a'");
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id = 'b'");
-    expect((await nextUserToSync(pool, range))?.userId).toBe("a");
-    await expect(nextUserToSync(pool, { from: 3000, to: 3100 })).resolves.toBeNull();
+    expect((await nextUserToSync(pool, 50, range))?.userId).toBe("a");
+    await expect(nextUserToSync(pool, 50, { from: 3000, to: 3100 })).resolves.toBeNull();
   });
 
   it("모드를 주면 그 모드의 등급만 본다", async () => {
     const range = { from: 1700, to: 2000 };
-    await expect(nextUserToSync(pool, range, 52)).resolves.toBeNull();
-    expect((await nextUserToSync(pool, range, 50))?.userId).toBe("a");
+    await expect(nextUserToSync(pool, 52, range)).resolves.toBeNull();
+    expect((await nextUserToSync(pool, 50, range))?.userId).toBe("a");
   });
 
   it("구간의 앞뒤를 바꿔 써도 같다", async () => {
-    expect((await nextUserToSync(pool, { from: 2000, to: 1700 }))?.userId).toBe("a");
+    expect((await nextUserToSync(pool, 50, { from: 2000, to: 1700 }))?.userId).toBe("a");
+  });
+
+  it("그 모드의 경기 기록이 없는 유저는 고르지 않는다", async () => {
+    // 감독모드에만 나온 e가 아직 수집되지 않았어도, 공식경기 수집은 공식경기 유저만 고른다.
+    await ingestMatch(pool, { match: { matchId: "k1", matchType: 52, matchDate: day(5) }, sides: [side("e", "엡실론", "WIN"), side("f", "제타", "LOSE")] });
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id IN ('a', 'b', 'c', 'd')");
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE user_id = 'd'");
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("d");
+    expect((await nextUserToSync(pool, 52))?.userId).toBe("e");
+  });
+
+  it("아직 수집하지 않은 유저 중에서는 그 모드 경기에 가장 최근에 나온 유저부터 고른다", async () => {
+    await ingestMatch(pool, match("m3", day(9), side("z", "제트", "WIN"), side("a", "알파", "LOSE")));
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id = 'a'");
+    // z와 a는 9일, 나머지는 1일에 마지막으로 나왔다. a는 이미 수집했으므로 z가 먼저다.
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("z");
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id = 'z'");
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("b");
+  });
+
+  it("웹에서 검색된 유저는 하루 넘게 수집되지 않았으면 먼저 고른다", async () => {
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 2 DAY WHERE user_id = 'd'");
+    await pool.query("INSERT INTO User_Mode_Sync (user_id, match_type, synced_at) VALUES ('d', 50, UTC_TIMESTAMP() - INTERVAL 2 DAY)");
+    // 미수집 유저 a·b·c보다 앞선다.
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("d");
+    // 다른 모드의 검색 기록은 보지 않는다.
+    await expect(nextUserToSync(pool, 52)).resolves.toBeNull();
+    // 하루 안에 받았으면 앞세우지 않는다.
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE user_id = 'd'");
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("a");
   });
 });
 

@@ -210,27 +210,53 @@ export interface DivisionRange {
   to: number;
 }
 
+/** 웹에서 검색된 유저를 우선 수집할 때, 이 시간 안에 이미 받은 유저는 다시 앞세우지 않는다. */
+export const SEARCHED_RESYNC_HOURS = 24;
+
 /**
- * 다음에 수집할 유저를 고른다. 아직 수집하지 않은 유저가 먼저이고, 그다음 가장 오래전에 수집한 유저다.
- * 범위를 주면 해당 모드에서 그 등급으로 뛴 기록이 있는 유저만 고른다.
+ * 다음에 수집할 유저를 고른다. 호출 1건으로 쓸모 있는 경기를 더 많이 받도록 순서를 정한다.
+ * 1. 그 모드의 경기 기록이 있는 유저만 고른다. 한 모드만 하는 유저가 대부분이라(두 모드 모두 기록된 유저 30명/4,746명),
+ *    다른 모드 유저를 고르면 목록 호출이 빈손으로 끝난다.
+ * 2. 웹에서 검색된 적 있는 유저(User_Mode_Sync)가 SEARCHED_RESYNC_HOURS 넘게 수집되지 않았으면 먼저 받는다.
+ *    사람이 보는 화면이라 미리 채워 두면 검색 때 상세 호출도 줄어든다.
+ * 3. 아직 수집하지 않은 유저 중에서는 그 모드 경기에 가장 최근에 나온 유저부터 받는다. 최근에 뛴 유저일수록 지금도
+ *    활동 중이어서 최근 경기가 꽉 차 있고, 화면의 최근 30일 집계에 들어가며, API가 약 30일 뒤 지우기 전에 받는다.
+ *    (11/24 기준 공식경기 미수집 유저 3,035명 중 최근 7일 안에 나온 유저는 384명, 25일 넘게 안 나온 유저는 228명)
+ * 4. 모두 수집했으면 가장 오래전에 수집한 유저다.
+ * 범위를 주면 그 모드에서 그 등급으로 뛴 기록이 있는 유저만 고르고, "최근에 나온" 시각도 그 등급 경기 기준이다.
  */
 export async function nextUserToSync(
   pool: Pool,
+  matchType: number,
   range?: DivisionRange,
-  matchType?: number,
 ): Promise<{ userId: string; nickname: string } | null> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT u.user_id, u.nickname FROM Users u
-     ${range ? `WHERE EXISTS (
-       SELECT 1 FROM Match_Details d JOIN Matches m ON m.match_id = d.match_id
-       WHERE d.user_id = u.user_id AND d.division BETWEEN ? AND ? ${matchType === undefined ? "" : "AND m.match_type = ?"})` : ""}
-     ORDER BY u.last_synced_at IS NOT NULL, u.last_synced_at, u.user_id
-     LIMIT 1`,
-    range
-      ? [Math.min(range.from, range.to), Math.max(range.from, range.to), ...(matchType === undefined ? [] : [matchType])]
-      : [],
+    nextUserSql(range !== undefined),
+    [matchType, ...(range ? [Math.min(range.from, range.to), Math.max(range.from, range.to)] : []), matchType],
   );
   return rows[0] ? { userId: rows[0].user_id, nickname: rows[0].nickname } : null;
+}
+
+/**
+ * nextUserToSync의 SQL. 인덱스 벤치마크(scripts/index-bench.ts)도 같은 문장을 잰다.
+ * 매개변수: 모드, (withRange면) 등급 하한·상한, 모드.
+ */
+export function nextUserSql(withRange: boolean): string {
+  return `SELECT u.user_id, u.nickname
+     FROM Users u
+     JOIN (
+       SELECT d.user_id, MAX(m.match_date) AS last_seen
+       FROM Match_Details d JOIN Matches m ON m.match_id = d.match_id
+       WHERE m.match_type = ? ${withRange ? "AND d.division BETWEEN ? AND ?" : ""}
+       GROUP BY d.user_id
+     ) s ON s.user_id = u.user_id
+     LEFT JOIN User_Mode_Sync w ON w.user_id = u.user_id AND w.match_type = ?
+     ORDER BY
+       (w.user_id IS NOT NULL AND (u.last_synced_at IS NULL OR u.last_synced_at < UTC_TIMESTAMP() - INTERVAL ${SEARCHED_RESYNC_HOURS} HOUR)) DESC,
+       u.last_synced_at IS NOT NULL,
+       CASE WHEN u.last_synced_at IS NULL THEN s.last_seen END DESC,
+       u.last_synced_at, u.user_id
+     LIMIT 1`;
 }
 
 /** 호출 1건을 기록하고 오늘 누적 호출 수를 반환한다. */
