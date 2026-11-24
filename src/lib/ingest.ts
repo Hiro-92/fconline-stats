@@ -210,19 +210,23 @@ export interface DivisionRange {
   to: number;
 }
 
-/** 웹에서 검색된 유저를 우선 수집할 때, 이 시간 안에 이미 받은 유저는 다시 앞세우지 않는다. */
-export const SEARCHED_RESYNC_HOURS = 24;
+/**
+ * 이 시간 안에 이미 받은 유저는 다시 고르지 않는다. 새 경기가 거의 없어 목록 호출이 이미 있는 경기 ID만 돌려주기 때문이다.
+ * 고를 유저가 없으면 수집은 그 단계를 끝내고, 남은 호출은 다음 단계(예: 상위 등급 다음 일반 수집)가 쓴다.
+ */
+export const RESYNC_COOLDOWN_HOURS = 24;
 
 /**
  * 다음에 수집할 유저를 고른다. 호출 1건으로 쓸모 있는 경기를 더 많이 받도록 순서를 정한다.
  * 1. 그 모드의 경기 기록이 있는 유저만 고른다. 한 모드만 하는 유저가 대부분이라(두 모드 모두 기록된 유저 30명/4,746명),
  *    다른 모드 유저를 고르면 목록 호출이 빈손으로 끝난다.
- * 2. 웹에서 검색된 적 있는 유저(User_Mode_Sync)가 SEARCHED_RESYNC_HOURS 넘게 수집되지 않았으면 먼저 받는다.
+ *    RESYNC_COOLDOWN_HOURS 안에 받은 유저도 고르지 않는다.
+ * 2. 웹에서 검색된 적 있는 유저(User_Mode_Sync)를 먼저 받는다.
  *    사람이 보는 화면이라 미리 채워 두면 검색 때 상세 호출도 줄어든다.
  * 3. 아직 수집하지 않은 유저 중에서는 그 모드 경기에 가장 최근에 나온 유저부터 받는다. 최근에 뛴 유저일수록 지금도
  *    활동 중이어서 최근 경기가 꽉 차 있고, 화면의 최근 30일 집계에 들어가며, API가 약 30일 뒤 지우기 전에 받는다.
  *    (11/24 기준 공식경기 미수집 유저 3,035명 중 최근 7일 안에 나온 유저는 384명, 25일 넘게 안 나온 유저는 228명)
- * 4. 모두 수집했으면 가장 오래전에 수집한 유저다.
+ * 4. 모두 수집했으면 가장 오래전에 수집한 유저다(RESYNC_COOLDOWN_HOURS가 지난 유저만).
  * 범위를 주면 그 모드에서 그 등급으로 뛴 기록이 있는 유저만 고르고, "최근에 나온" 시각도 그 등급 경기 기준이다.
  */
 export async function nextUserToSync(
@@ -251,8 +255,9 @@ export function nextUserSql(withRange: boolean): string {
        GROUP BY d.user_id
      ) s ON s.user_id = u.user_id
      LEFT JOIN User_Mode_Sync w ON w.user_id = u.user_id AND w.match_type = ?
+     WHERE u.last_synced_at IS NULL OR u.last_synced_at < UTC_TIMESTAMP() - INTERVAL ${RESYNC_COOLDOWN_HOURS} HOUR
      ORDER BY
-       (w.user_id IS NOT NULL AND (u.last_synced_at IS NULL OR u.last_synced_at < UTC_TIMESTAMP() - INTERVAL ${SEARCHED_RESYNC_HOURS} HOUR)) DESC,
+       w.user_id IS NOT NULL DESC,
        u.last_synced_at IS NOT NULL,
        CASE WHEN u.last_synced_at IS NULL THEN s.last_seen END DESC,
        u.last_synced_at, u.user_id

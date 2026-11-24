@@ -12,7 +12,7 @@
 import "./load-env";
 import { parseArgs } from "node:util";
 import { getPool } from "../src/lib/db";
-import { DailyLimitError, nextUserToSync, recordApiCall, syncUser, type DivisionRange } from "../src/lib/ingest";
+import { DailyLimitError, nextUserToSync, recordApiCall, RESYNC_COOLDOWN_HOURS, syncUser, type DivisionRange } from "../src/lib/ingest";
 import { parseMode } from "../src/lib/modes";
 import { NexonClient } from "../src/lib/nexon";
 
@@ -72,7 +72,10 @@ async function main() {
     for (let processed = 0; processed < maxUsers; processed++) {
       const next = await nextUserToSync(pool, mode.matchType, range);
       if (!next) {
-        console.log(range ? "해당 등급 구간에서 수집할 유저가 없습니다. --seed로 그 구간의 유저를 지정하세요." : "수집할 유저가 없습니다. --seed로 시작 유저를 지정하세요.");
+        // 고를 유저가 없으면 이 모드(구간)의 유저를 모두 최근 24시간 안에 받았거나, 아직 그 모드의 경기 기록이 없는 것이다.
+        console.log(
+          `${range ? "해당 등급 구간에서 " : ""}수집할 유저가 없습니다. 이 모드 유저를 모두 최근 ${RESYNC_COOLDOWN_HOURS}시간 안에 받았거나 경기 기록이 없습니다. 새로 시작하려면 --seed로 유저를 지정하세요.`,
+        );
         break;
       }
       try {

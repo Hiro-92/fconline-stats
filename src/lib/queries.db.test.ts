@@ -142,9 +142,19 @@ describe("nextUserToSync", () => {
     expect((await nextUserToSync(pool, 50))?.userId).toBe("c");
   });
 
+  it("24시간 안에 수집한 유저는 고르지 않는다", async () => {
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 23 HOUR");
+    await expect(nextUserToSync(pool, 50)).resolves.toBeNull();
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 25 HOUR WHERE user_id = 'c'");
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("c");
+  });
+
   it("모두 수집했으면 가장 오래전 유저를 고른다", async () => {
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 3 DAY");
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 4 DAY WHERE user_id = 'b'");
+    expect((await nextUserToSync(pool, 50))?.userId).toBe("b");
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP()");
-    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE user_id = 'b'");
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 2 DAY WHERE user_id = 'b'");
     expect((await nextUserToSync(pool, 50))?.userId).toBe("b");
   });
 
@@ -152,7 +162,7 @@ describe("nextUserToSync", () => {
     const range = { from: 1700, to: 2000 };
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id = 'a'");
     expect((await nextUserToSync(pool, 50, range))?.userId).toBe("b");
-    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE user_id = 'a'");
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 2 DAY WHERE user_id = 'a'");
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id = 'b'");
     expect((await nextUserToSync(pool, 50, range))?.userId).toBe("a");
     await expect(nextUserToSync(pool, 50, { from: 3000, to: 3100 })).resolves.toBeNull();
@@ -172,7 +182,7 @@ describe("nextUserToSync", () => {
     // 감독모드에만 나온 e가 아직 수집되지 않았어도, 공식경기 수집은 공식경기 유저만 고른다.
     await ingestMatch(pool, { match: { matchId: "k1", matchType: 52, matchDate: day(5) }, sides: [side("e", "엡실론", "WIN"), side("f", "제타", "LOSE")] });
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() WHERE user_id IN ('a', 'b', 'c', 'd')");
-    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE user_id = 'd'");
+    await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 2 DAY WHERE user_id = 'd'");
     expect((await nextUserToSync(pool, 50))?.userId).toBe("d");
     expect((await nextUserToSync(pool, 52))?.userId).toBe("e");
   });
@@ -193,7 +203,7 @@ describe("nextUserToSync", () => {
     expect((await nextUserToSync(pool, 50))?.userId).toBe("d");
     // 다른 모드의 검색 기록은 보지 않는다.
     await expect(nextUserToSync(pool, 52)).resolves.toBeNull();
-    // 하루 안에 받았으면 앞세우지 않는다.
+    // 24시간 안에 받았으면 고르지 않는다.
     await pool.query("UPDATE Users SET last_synced_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE user_id = 'd'");
     expect((await nextUserToSync(pool, 50))?.userId).toBe("a");
   });
