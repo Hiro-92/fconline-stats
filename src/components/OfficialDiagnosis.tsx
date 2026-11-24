@@ -205,6 +205,7 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
   const myPower = average(compared.map((row) => row.power!));
   const oppPower = average(compared.map((row) => row.oppPower!));
   const valued = rows.filter((row) => row.squadValue !== null && row.oppSquadValue !== null);
+  const floored = valued.filter((row) => row.valueFloored).length;
   const outmatched = rows.filter((row) => row.result === "LOSE" && decisivePowerGap(row, baselines.gaps)).length;
   const gaps = baselines.gaps.filter((gap) => gap.games > 0);
   const decidingGaps = gaps.filter(powerDecides);
@@ -228,13 +229,13 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
               <dd className="text-xs text-muted">전체 패배 {rows.filter((row) => row.result === "LOSE").length}경기 중</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted">평균 선발 가치 (나 : 상대)</dt>
+              <dt className="text-xs text-muted">평균 선발 가치 (나 : 상대, 하한)</dt>
               {valued.length === 0 ? (
                 <dd className="mt-2 text-sm text-fg-2">시세를 아는 경기가 없습니다</dd>
               ) : (
                 <>
                   <dd className="num mt-2 whitespace-nowrap text-xl text-fg md:text-[22px]">{formatBp(average(valued.map((row) => row.squadValue!))!)} : {formatBp(average(valued.map((row) => row.oppSquadValue!))!)}</dd>
-                  <dd className="text-xs text-muted">{valued.length}경기, 선발 11명 시세 합계</dd>
+                  <dd className="text-xs text-muted">{valued.length}경기, 선발 11명 시세 합계{floored > 0 && ` · ${floored}경기는 +11 이상을 +10 시세로 계산`}</dd>
                 </>
               )}
             </div>
@@ -273,8 +274,8 @@ function PowerSection({ rows, baselines }: { rows: MatchRow[]; baselines: Baseli
           )}
           <Explain className="mt-2">
             <p>&apos;상대 전력 우위&apos;는 상대가 더 강했고, 그 전력 차 구간에서 무승부를 뺀 경기의 {Math.round(POWER_EDGE * 100)}% 이상을 강한 팀이 이겼을 때({MIN_GAP_GAMES}경기 이상)만 패인으로 냅니다. 강한 팀이 조금 더 이기는 정도로는 패인으로 보지 않습니다. 구간별 실제 승률은 위 표에 있습니다. 데이터가 쌓여 구간 승률이 바뀌면 기준도 따라 바뀝니다.</p>
-            <p>추정 전력은 선발 11명의 뛴 자리 OVR + 강화 보너스 + 적응도 보너스의 평균입니다. 적응도는 인게임 스쿼드 메이커처럼 양 팀 모두 Lv.5(+4)로 둡니다. 집중훈련과 팀컬러는 넣지 않습니다. 선발 가치는 선발 11명의 시세 합계이며, 등록 선수 50명을 합한 인게임 구단가치와 다릅니다.</p>
-            {valued.length === 0 && <p>선발 11명의 최근 시세를 모두 아는 경기가 없습니다. 인벤에 +11 이상 시세가 없고 90일이 넘은 시세는 쓰지 않기 때문입니다. 거래 기록을 수집하면 채워질 수 있습니다.</p>}
+            <p>추정 전력은 선발 11명의 뛴 자리 OVR + 강화 보너스 + 적응도 보너스의 평균입니다. 적응도는 인게임 스쿼드 메이커처럼 양 팀 모두 Lv.5(+4)로 둡니다. 집중훈련과 팀컬러는 넣지 않습니다. 선발 가치는 선발 11명의 시세 합계이며, 등록 선수 50명을 합한 인게임 구단가치와 다릅니다. 인벤 시세는 +10까지만 있어 +11 이상 선수는 같은 카드의 +10 시세로 계산하므로 실제 가치보다 낮은 하한입니다.</p>
+            {valued.length === 0 && <p>선발 11명의 최근 시세를 모두 아는 경기가 없습니다. 90일이 넘은 시세는 쓰지 않고, +11 이상 선수는 같은 카드의 +10 시세도 없으면 계산할 수 없습니다.</p>}
           </Explain>
         </>
       )}

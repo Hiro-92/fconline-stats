@@ -30,6 +30,9 @@ export interface TierMeta {
   powerSides: number;
   averagePower: number | null;
   valueSides: number;
+  /** valueSides 중 +11 이상 선수를 +10 시세로 친 팀. 이 팀들의 가치는 하한이다. */
+  valueFlooredSides: number;
+  /** 선발 가치 평균. +11 이상을 +10 시세로 친 팀이 섞여 있어 하한이다. */
   averageValue: number | null;
   teamColors: MetaTeamColor[];
   /** 미리 계산해 둔 값이면 집계한 시각(UTC, "YYYY-MM-DD HH:MM:SS"). 바로 계산했으면 없다. */
@@ -59,6 +62,8 @@ interface SideRow {
   ovrKnown: number;
   value: number | null;
   valueKnown: number;
+  /** +11 이상인데 그 단계 시세가 없어 +10 시세로 친 선수 수 */
+  valueFloored?: number;
   spids: number[];
 }
 
@@ -97,6 +102,7 @@ export function summarizeMeta(sides: SideRow[], cards: Map<number, Card>, rules:
     powerSides: powered.length,
     averagePower: average(powered),
     valueSides: valued.length,
+    valueFlooredSides: valued.filter((side) => (side.valueFloored ?? 0) > 0).length,
     averageValue: average(valued.map((side) => side.value!)),
     teamColors: [...byColor.values()]
       .sort((a, b) => b.sides - a.sides || a.name.localeCompare(b.name, "ko"))
@@ -125,6 +131,7 @@ export async function getTierMeta(pool: Pool, matchType: number, range: TierRang
     ovrKnown: Number(row.ovr_known),
     value: row.squad_value === null ? null : Number(row.squad_value),
     valueKnown: Number(row.value_known),
+    valueFloored: Number(row.value_floored ?? 0),
     spids: parseSpids(row.spids),
     players: (typeof row.players === "string" ? JSON.parse(row.players) : row.players ?? []).map(([spid, final]: [unknown, unknown]) => [Number(spid), final === null ? null : Number(final)]),
   }));

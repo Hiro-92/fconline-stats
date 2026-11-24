@@ -38,9 +38,14 @@ export function TierMetaSummary({ meta, scopeLabel, modeLabel }: Props) {
           }
         />
         <Stat
-          label="평균 선발 가치"
+          label="평균 선발 가치(하한)"
           value={meta.averageValue === null ? "-" : formatBp(meta.averageValue)}
-          explain={<p>선발 11명의 강화 단계별 시세 합. 시세를 모두 아는 {meta.valueSides.toLocaleString()}팀 기준.</p>}
+          explain={
+            <>
+              <p className="font-semibold text-fg">선발 11명의 강화 단계별 시세 합 · 시세를 아는 {meta.valueSides.toLocaleString()}팀({meta.sides === 0 ? 0 : Math.round((100 * meta.valueSides) / meta.sides)}%) 기준</p>
+              <p>인벤 시세는 +10까지만 있어, +11 이상 선수는 같은 카드의 +10 시세로 계산합니다({meta.valueFlooredSides.toLocaleString()}팀). 실제 가치는 이보다 높습니다.</p>
+            </>
+          }
         />
         <Stat
           label="팀컬러 없는 팀"

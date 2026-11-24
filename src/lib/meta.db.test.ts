@@ -52,6 +52,20 @@ describe("getTierMeta", () => {
     await expect(getTierMeta(pool, 50, { from: 2500, to: 2300 })).resolves.toMatchObject({ sides: 1 }); // 앞뒤를 바꿔 써도 같다
     await expect(getTierMeta(pool, 52, null)).resolves.toMatchObject({ sides: 0, teamColors: [] });
   });
+
+  it("+11 이상 선수는 +10 시세로 쳐서 선발 가치 하한에 넣는다", async () => {
+    expect((await getTierMeta(pool, 50, null)).valueFlooredSides).toBe(0);
+    await pool.query("UPDATE Match_Squad SET grade = 11 WHERE match_id = 'm1' AND spid = 100");
+    try {
+      // +11 시세도 +10 시세도 없으면 그 팀은 빠진다.
+      expect(await getTierMeta(pool, 50, null)).toMatchObject({ valueSides: 0, averageValue: null });
+      await pool.query("INSERT INTO Player_Prices (spid, grade, source, price, price_date) VALUES (100, 10, 'inven', 500, CURDATE())");
+      expect(await getTierMeta(pool, 50, null)).toMatchObject({ valueSides: 1, valueFlooredSides: 1, averageValue: 500 + 10 * 10 });
+    } finally {
+      await pool.query("UPDATE Match_Squad SET grade = 8 WHERE match_id = 'm1' AND spid = 100");
+      await pool.query("DELETE FROM Player_Prices WHERE spid = 100 AND grade = 10");
+    }
+  });
 });
 
 describe("getTierMetaCached", () => {

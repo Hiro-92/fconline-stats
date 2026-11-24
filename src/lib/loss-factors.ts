@@ -22,9 +22,11 @@ export interface MatchRow {
   /** 양 팀 모두 9명 이상 알 때만 값이 있다. */
   power: number | null;
   oppPower: number | null;
-  /** 선발 11명 시세를 모두 알 때만 값이 있다. */
+  /** 선발 11명 시세를 모두 알 때만 값이 있다. +11 이상 선수를 +10 시세로 친 경우가 있어 하한이다. */
   squadValue: number | null;
   oppSquadValue: number | null;
+  /** 어느 한 팀이라도 +11 이상 선수를 +10 시세로 쳤는가(선발 가치가 하한인가) */
+  valueFloored?: boolean;
   salaryTotal: number | null;
   oppSalaryTotal: number | null;
 }

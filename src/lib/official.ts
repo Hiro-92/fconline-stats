@@ -73,6 +73,7 @@ function toMatchRow(row: RowDataPacket): MatchRow {
     oppPower: bothPower ? Number(row.opp_power) : null,
     squadValue: known(row.squad_value, row.value_known, 11),
     oppSquadValue: known(row.opp_squad_value, row.opp_value_known, 11),
+    valueFloored: Number(row.value_floored ?? 0) > 0 || Number(row.opp_value_floored ?? 0) > 0,
     salaryTotal: known(row.salary_total, row.salary_known, 11),
     oppSalaryTotal: known(row.opp_salary_total, row.opp_salary_known, 11),
   };

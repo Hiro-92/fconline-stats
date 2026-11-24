@@ -82,6 +82,23 @@ describe("경기 행과 전력", () => {
     expect((await getMatchRows(pool, "a", 50, 10))[0].squadValue).toBeNull();
   });
 
+  it("+11 이상은 그 단계 시세가 없으면 같은 카드의 +10 시세로 쳐서 하한을 낸다", async () => {
+    const lineup = Array.from({ length: 11 }, (_, i) => at(100 + i, i, { grade: i < 2 ? 11 : 8 }));
+    await play(side("a", "WIN", { squad: lineup }), side("b", "LOSE"));
+    for (const card of lineup) {
+      await pool.query("INSERT INTO Player_Prices (spid, grade, source, price, price_date) VALUES (?, 8, 'inven', 100, CURDATE()), (?, 10, 'inven', 1000, CURDATE())", [card.spid, card.spid]);
+    }
+    // 100번은 실제 +11 거래가가 있어 그 값을 쓰고, 101번은 +10 시세(1000)로 친다.
+    await pool.query("INSERT INTO Player_Prices (spid, grade, source, price, price_date) VALUES (100, 11, 'trade', 5000, CURDATE())");
+    const [row] = await getMatchRows(pool, "a", 50, 10);
+    expect(row.squadValue).toBe(5000 + 1000 + 100 * 9);
+    expect(row.valueFloored).toBe(true);
+
+    // +10 시세도 없으면 계산할 수 없다.
+    await pool.query("DELETE FROM Player_Prices WHERE spid = 101 AND grade = 10");
+    expect((await getMatchRows(pool, "a", 50, 10))[0].squadValue).toBeNull();
+  });
+
   it("몰수, 다른 모드, 상세 기록이 없는 경기는 뺀다", async () => {
     await play(side("a", "LOSE", { matchEndType: 2 }), side("b", "WIN", { matchEndType: 1 }));
     await play(side("a", "LOSE"), side("b", "WIN"), undefined, 52);
