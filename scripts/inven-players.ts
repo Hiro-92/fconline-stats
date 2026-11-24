@@ -2,6 +2,9 @@
 // 사용법: npm run inven:players -- [--mode official|manager|all] [--min-apps 5] [--limit N] [--user 닉네임] [--refresh-days N]
 //   --all-cards: 경기 출전과 상관없이 모든 카드(출전 카드 먼저, 나머지는 최신 시즌부터). 중단해도 이어서 받는다.
 //   --mode all: 모든 모드의 출전 카드. --refresh-days N: 정보가 N일보다 오래된 카드도 다시 받아 시세를 갱신한다(없는 카드가 먼저).
+//   --seasons 300,325 | live [--since YYYY-MM-DD] [--all-cards]: 라이브 부스트로 능력치가 바뀐 시즌의 카드를 다시 받는다.
+//         --since(기본 오늘, KST) 전에 받은 카드만 대상이라 중단해도 같은 명령으로 이어서 받는다.
+//         기본은 경기에 나온 카드만, --all-cards를 더하면 그 시즌의 모든 카드(출전이 많은 순)다.
 //         npm run inven:teamcolors
 //
 // 지키는 규칙: 과제용 소량 수집이다. 결과를 공개 저장소에 올리거나 재배포하지 않는다.
@@ -12,6 +15,7 @@ import { parseArgs } from "node:util";
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { getPool } from "../src/lib/db";
 import { parsePlayerPage, parseTeamColorCounts, parseTeamColorList, type PlayerPage } from "../src/lib/inven-player";
+import { parseSeasonList, refreshCutoff } from "../src/lib/inven-refresh";
 import { isPathAllowed } from "../src/lib/inven-salary";
 import { parseMode } from "../src/lib/modes";
 
@@ -31,7 +35,10 @@ const HEADERS = { "User-Agent": "fconline-stats-student-db-project" };
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { mode: { type: "string" }, "min-apps": { type: "string" }, limit: { type: "string" }, user: { type: "string" }, "refresh-days": { type: "string" }, "all-cards": { type: "boolean" } },
+  options: {
+    mode: { type: "string" }, "min-apps": { type: "string" }, limit: { type: "string" }, user: { type: "string" }, "refresh-days": { type: "string" }, "all-cards": { type: "boolean" },
+    seasons: { type: "string" }, since: { type: "string" },
+  },
 });
 
 class Blocked extends Error {}
@@ -118,6 +125,7 @@ async function collectPlayers(pool: Pool) {
   const mode = parseMode(values.mode ?? "official");
   const refreshDays = Math.max(0, Number(values["refresh-days"] ?? 0)) || 0;
   const fetchCard = cardFetcher(pool);
+  if (values.seasons !== undefined) return refreshSeasons(pool, fetchCard);
   if (values["all-cards"]) return collectAllCards(pool, refreshDays, fetchCard);
   // --user를 주면 그 유저의 경기에 나온 선수 전원을, 아니면 많이 출전한 선수부터 받는다.
   const [rows] = values.user
@@ -157,6 +165,56 @@ async function collectPlayers(pool: Pool) {
     }
   }
   console.log(`완료: ${saved}명 저장`);
+}
+
+/**
+ * 라이브 부스트 시즌 재수집. 고른 시즌의 카드 중 기준 시각 전에 받은 카드를 출전이 많은 순으로 다시 받는다.
+ * 끝나면 주 포지션 OVR이 바뀐 카드 수를 알려 준다(0이면 그 사이 부스트 변동이 없었다는 뜻이다).
+ */
+async function refreshSeasons(pool: Pool, fetchCard: ReturnType<typeof cardFetcher>) {
+  const selection = parseSeasonList(values.seasons ?? "");
+  const cutoff = refreshCutoff(values.since);
+  const [seasons] = await pool.query<RowDataPacket[]>(
+    `SELECT season_id, name FROM Seasons WHERE season_id IN (?) ${selection.live ? "OR name LIKE '%LIVE%'" : ""} ORDER BY season_id`,
+    [selection.ids.length > 0 ? selection.ids : [-1]],
+  );
+  const unknown = selection.ids.filter((id) => !seasons.some((row) => Number(row.season_id) === id));
+  if (unknown.length > 0) throw new Error(`Seasons에 없는 시즌 번호입니다: ${unknown.join(", ")}`);
+  if (seasons.length === 0) throw new Error("고른 시즌이 없습니다.");
+  const seasonIds = seasons.map((row) => Number(row.season_id));
+
+  // 인벤에 없는 카드(info_updated_at이 NULL이고 30일 안에 확인)는 다시 묻지 않는다.
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT p.spid, p.main_ovr, COALESCE(u.apps, 0) AS apps
+     FROM Players p
+     LEFT JOIN (SELECT spid, COUNT(*) AS apps FROM Match_Squad WHERE position <> 28 GROUP BY spid) u ON u.spid = p.spid
+     WHERE p.spid DIV 1000000 IN (?)
+       AND (p.info_updated_at < ? OR (p.info_updated_at IS NULL AND (p.info_checked_at IS NULL OR p.info_checked_at < UTC_TIMESTAMP() - INTERVAL 30 DAY)))
+       ${values["all-cards"] ? "" : "AND u.apps IS NOT NULL"}
+     ORDER BY apps DESC, p.spid DESC
+     LIMIT ?`,
+    [seasonIds, cutoff, Number(values.limit ?? 100000)],
+  );
+  const minutes = Math.ceil((rows.length * DELAY_MS) / 60000);
+  console.log(
+    `라이브 시즌 재수집: ${seasons.map((row) => row.name).join(", ")} | ${values["all-cards"] ? "모든 카드" : "경기에 나온 카드"} 중 ${cutoff} (UTC) 전에 받은 ${rows.length}장` +
+      `, 예상 ${minutes >= 120 ? `약 ${Math.round(minutes / 60)}시간` : `${minutes}분`}`,
+  );
+
+  const before = new Map(rows.map((row) => [Number(row.spid), row.main_ovr === null ? null : Number(row.main_ovr)]));
+  const savedIds: number[] = [];
+  for (const [index, row] of rows.entries()) {
+    await pace();
+    const spid = Number(row.spid);
+    if ((await fetchCard(spid, `${index + 1}/${rows.length}`)) === "saved") savedIds.push(spid);
+    if ((index + 1) % 100 === 0) console.log(`[${index + 1}/${rows.length}] ${savedIds.length}장 저장`);
+  }
+  let changed = 0;
+  if (savedIds.length > 0) {
+    const [after] = await pool.query<RowDataPacket[]>("SELECT spid, main_ovr FROM Players WHERE spid IN (?)", [savedIds]);
+    changed = after.filter((row) => before.get(Number(row.spid)) !== (row.main_ovr === null ? null : Number(row.main_ovr))).length;
+  }
+  console.log(`완료: ${savedIds.length}장 저장, 그중 주 포지션 OVR이 바뀐 카드 ${changed}장`);
 }
 
 type CardResult = "saved" | "missing" | "failed";
