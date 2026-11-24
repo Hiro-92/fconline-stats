@@ -21,5 +21,8 @@ describe("라이브 시즌 재수집 인자", () => {
     expect(refreshCutoff(undefined, new Date("2026-11-24T14:00:00Z"))).toBe("2026-11-23 15:00:00");
     expect(() => refreshCutoff("2026/11/24")).toThrow("YYYY-MM-DD");
     expect(() => refreshCutoff("2026-13-40")).toThrow("YYYY-MM-DD");
+    expect(() => refreshCutoff("2026-02-30")).toThrow("실제 날짜");
+    expect(() => refreshCutoff("2026-11-31")).toThrow("실제 날짜");
+    expect(refreshCutoff("2028-02-29")).toBe("2028-02-28 15:00:00"); // 윤년
   });
 });

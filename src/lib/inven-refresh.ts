@@ -30,6 +30,9 @@ export function parseSeasonList(value: string): SeasonSelection {
  */
 export function refreshCutoff(value: string | undefined, now: Date = new Date()): string {
   const day = value ?? new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00+09:00`))) throw new Error(`--since는 YYYY-MM-DD 형식이어야 합니다: ${day}`);
-  return new Date(Date.parse(`${day}T00:00:00+09:00`)).toISOString().slice(0, 19).replace("T", " ");
+  const time = Date.parse(`${day}T00:00:00+09:00`);
+  // Date.parse는 2월 30일을 3월 2일로 넘기므로, 다시 KST 날짜로 바꿔 입력과 같은지 본다.
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(time) && new Date(time + 9 * 3600_000).toISOString().slice(0, 10) === day;
+  if (!valid) throw new Error(`--since는 YYYY-MM-DD 형식의 실제 날짜여야 합니다: ${day}`);
+  return new Date(time).toISOString().slice(0, 19).replace("T", " ");
 }

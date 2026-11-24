@@ -183,17 +183,18 @@ async function refreshSeasons(pool: Pool, fetchCard: ReturnType<typeof cardFetch
   if (seasons.length === 0) throw new Error("고른 시즌이 없습니다.");
   const seasonIds = seasons.map((row) => Number(row.season_id));
 
-  // 인벤에 없는 카드(info_updated_at이 NULL이고 30일 안에 확인)는 다시 묻지 않는다.
+  // 인벤에 없는 카드(info_updated_at이 NULL이고 30일 안에 확인)와, 기준 시각 뒤에 확인했는데 인벤에서 사라진 카드는 다시 묻지 않는다.
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT p.spid, p.main_ovr, COALESCE(u.apps, 0) AS apps
      FROM Players p
      LEFT JOIN (SELECT spid, COUNT(*) AS apps FROM Match_Squad WHERE position <> 28 GROUP BY spid) u ON u.spid = p.spid
      WHERE p.spid DIV 1000000 IN (?)
        AND (p.info_updated_at < ? OR (p.info_updated_at IS NULL AND (p.info_checked_at IS NULL OR p.info_checked_at < UTC_TIMESTAMP() - INTERVAL 30 DAY)))
+       AND (p.info_checked_at IS NULL OR p.info_checked_at < ?)
        ${values["all-cards"] ? "" : "AND u.apps IS NOT NULL"}
      ORDER BY apps DESC, p.spid DESC
      LIMIT ?`,
-    [seasonIds, cutoff, Number(values.limit ?? 100000)],
+    [seasonIds, cutoff, cutoff, Number(values.limit ?? 100000)],
   );
   const minutes = Math.ceil((rows.length * DELAY_MS) / 60000);
   console.log(
@@ -212,9 +213,13 @@ async function refreshSeasons(pool: Pool, fetchCard: ReturnType<typeof cardFetch
   let changed = 0;
   if (savedIds.length > 0) {
     const [after] = await pool.query<RowDataPacket[]>("SELECT spid, main_ovr FROM Players WHERE spid IN (?)", [savedIds]);
-    changed = after.filter((row) => before.get(Number(row.spid)) !== (row.main_ovr === null ? null : Number(row.main_ovr))).length;
+    // 처음 받은 카드(전에 OVR을 몰랐던 카드)는 부스트 변동으로 세지 않는다.
+    changed = after.filter((row) => {
+      const old = before.get(Number(row.spid));
+      return old !== null && old !== undefined && row.main_ovr !== null && old !== Number(row.main_ovr);
+    }).length;
   }
-  console.log(`완료: ${savedIds.length}장 저장, 그중 주 포지션 OVR이 바뀐 카드 ${changed}장`);
+  console.log(`완료: ${savedIds.length}장 저장, 그중 전에 받은 값과 주 포지션 OVR이 다른 카드 ${changed}장`);
 }
 
 type CardResult = "saved" | "missing" | "failed";
