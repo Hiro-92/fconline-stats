@@ -14,7 +14,8 @@ import { splitSql } from "../src/lib/sql-split";
 const SOURCE = process.env.DB_NAME ?? "fconline";
 const BENCH = "fconline_bench";
 // Players·Player_Position_Ovr는 복제하지 않고 한 번만 복사한다(패인 기준값의 추정 전력 계산에 쓴다).
-const TABLES = ["Users", "Seasons", "Players", "Player_Position_Ovr", "Matches", "Match_Details", "Match_Squad"];
+// User_Mode_Sync는 수집 순서 쿼리(nextUserSql)가 검색된 구단주를 찾을 때 읽는다. 검색 기록이라 규모를 키울 때 복제하지 않는다.
+const TABLES = ["Users", "User_Mode_Sync", "Seasons", "Players", "Player_Position_Ovr", "Matches", "Match_Details", "Match_Squad"];
 
 const { values: args } = parseArgs({
   options: {
@@ -172,6 +173,7 @@ async function buildBench(connection: Connection, scale: number) {
   await connection.query(`INSERT INTO Player_Position_Ovr SELECT * FROM ${SOURCE}.Player_Position_Ovr`);
 
   await connection.query(`INSERT INTO Users SELECT * FROM ${SOURCE}.Users`);
+  await connection.query(`INSERT INTO User_Mode_Sync SELECT * FROM ${SOURCE}.User_Mode_Sync`);
   await connection.query(`INSERT INTO Matches SELECT * FROM ${SOURCE}.Matches`);
   await connection.query(`INSERT INTO Match_Details SELECT * FROM ${SOURCE}.Match_Details`);
   await connection.query(`INSERT INTO Match_Squad SELECT * FROM ${SOURCE}.Match_Squad`);
