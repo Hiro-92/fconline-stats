@@ -93,9 +93,11 @@ const SAMPLE_ROWS = 10;
 
 /** 테이블 하나의 상세. 이름이 이 스키마의 테이블이 아니면 null이다. */
 export async function getTableDetail(pool: Pool, requested: string): Promise<TableDetail | null> {
+  // 테이블 이름의 대소문자 구분은 OS마다 다르다(Windows는 소문자로 저장, Linux는 정의한 대로 저장하고 구분).
+  // 대소문자를 무시하고 찾은 뒤, 이후 조회에는 information_schema에 저장된 실제 이름을 쓴다.
   const [found] = await pool.query<RowDataPacket[]>(
-    "SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME = ?",
-    [SCHEMA(), requested],
+    "SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' AND LOWER(TABLE_NAME) = LOWER(?) ORDER BY TABLE_NAME = ? DESC LIMIT 1",
+    [SCHEMA(), requested, requested],
   );
   if (found.length === 0) return null;
   const name: string = found[0].name;
