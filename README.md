@@ -1,5 +1,7 @@
 # FC Online 전적 분석
 
+[![CI](https://github.com/Hiro-92/fconline-stats/actions/workflows/ci.yml/badge.svg)](https://github.com/Hiro-92/fconline-stats/actions/workflows/ci.yml)
+
 넥슨 Open API로 FC 온라인 경기 데이터를 모아 MySQL에 쌓고, **구단주가 왜 지는지 진단하고 무엇을 바꿀지 권유하는** 웹 서비스입니다.
 전적 조회에서 끝나지 않고, 같은 등급 구간의 다른 팀과 비교해 약점을 찾고, 급여 한도 안에서 영입 후보를 추천합니다.
 
@@ -106,6 +108,8 @@ npm run typecheck
 npm test          # 단위 테스트
 npm run test:db   # MySQL이 필요한 통합 테스트
 ```
+
+GitHub Actions([`ci.yml`](.github/workflows/ci.yml))가 push와 PR마다 MySQL 8.4 컨테이너를 띄워 위 세 가지와 `npm run build`를 실행합니다.
 
 ## 문서
 
