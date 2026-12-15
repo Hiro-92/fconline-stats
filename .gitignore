@@ -18,3 +18,10 @@ dump*.sql
 # 실행 기록과 개인 설정
 logs/
 .claude/settings.local.json
+
+# 과제 운영 메모와 발표 자료(공개하지 않음)
+docs/schedule.md
+docs/next-steps.md
+docs/presentation-script.md
+docs/demo-video.md
+sql/demo_video.sql
