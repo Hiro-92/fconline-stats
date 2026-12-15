@@ -1,5 +1,6 @@
 // 인덱스 전후 성능 비교. 본 DB(fconline)는 읽기만 하고, 복사본(fconline_bench)에서 측정한 뒤 지운다. API를 호출하지 않는다.
-// 사용법: npm run bench:index -- [--nickname sample_user] [--scales 1,10] [--runs 7] [--mode manager] [--keep]
+// 사용법: npm run bench:index -- [--nickname 닉네임] [--scales 1,10] [--runs 7] [--mode manager] [--keep]
+// --nickname을 주지 않으면 .env.local의 MY_NICKNAME을 대상 유저로 쓴다.
 // 10배 규모는 실제 경기를 다른 유저·경기 ID로 복제한 합성 데이터다. 대상 유저의 경기 수는 그대로다.
 import "./load-env";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,13 +20,15 @@ const TABLES = ["Users", "User_Mode_Sync", "Seasons", "Players", "Player_Positio
 
 const { values: args } = parseArgs({
   options: {
-    nickname: { type: "string", default: "sample_user" },
+    nickname: { type: "string" },
     scales: { type: "string", default: "1,4" },
     runs: { type: "string", default: "7" },
     mode: { type: "string" },
     keep: { type: "boolean", default: false },
   },
 });
+const nickname = args.nickname?.trim() || process.env.MY_NICKNAME?.trim();
+if (!nickname) throw new Error("측정할 유저가 없습니다. --nickname을 주거나 .env.local에 MY_NICKNAME을 적으세요.");
 const scales = args.scales.split(",").map(Number);
 const runs = Number(args.runs);
 const matchType = parseMode(args.mode).matchType;
@@ -90,7 +93,7 @@ function buildQueries(userId: string, positions: number[]): BenchQuery[] {
     {
       label: "닉네임 검색",
       kind: "유저 조회",
-      sql: f("SELECT user_id FROM Users WHERE nickname = ? AND last_synced_at >= UTC_TIMESTAMP() - INTERVAL 5 MINUTE ORDER BY last_synced_at DESC LIMIT 1", [args.nickname]),
+      sql: f("SELECT user_id FROM Users WHERE nickname = ? AND last_synced_at >= UTC_TIMESTAMP() - INTERVAL 5 MINUTE ORDER BY last_synced_at DESC LIMIT 1", [nickname]),
     },
     // 수집 스크립트의 nextUserToSync와 같은 SQL이다(11/24부터 모드 필터, 검색 유저 우선, 최근 등장 순).
     {
@@ -287,9 +290,9 @@ async function counts(connection: Connection) {
 
 async function main() {
   const connection = await mysql.createConnection({ ...connectionOptions(), multipleStatements: false });
-  const [users] = await connection.query<RowDataPacket[]>(`SELECT user_id FROM ${SOURCE}.Users WHERE nickname = ? LIMIT 1`, [args.nickname]);
+  const [users] = await connection.query<RowDataPacket[]>(`SELECT user_id FROM ${SOURCE}.Users WHERE nickname = ? LIMIT 1`, [nickname]);
   const user = users[0];
-  if (!user) throw new Error(`${args.nickname} 유저가 없습니다.`);
+  if (!user) throw new Error(`${nickname} 유저가 없습니다.`);
   const userId: string = user.user_id;
   const [positionRows] = await connection.query<RowDataPacket[]>(
     `SELECT DISTINCT ms.position FROM ${SOURCE}.Match_Squad ms

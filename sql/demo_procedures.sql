@@ -2,6 +2,7 @@
 -- 본 DB(fconline)에서 실행하고, 마지막 블록이 시연 계획을 지운다. 오류가 나도 다음 줄로 넘어가려면 mysql --force로 실행한다.
 USE fconline;
 
+-- 'sample_user'를 DB에 있는 구단주 닉네임으로 바꾼 뒤 실행한다.
 -- 시연할 유저와 최근 공식경기 선발의 ST 자리 하나를 고른다.
 SET @uid = (SELECT user_id FROM Users WHERE nickname = 'sample_user' LIMIT 1);
 SET @base = (SELECT d.match_id FROM Match_Details d JOIN Matches m ON m.match_id = d.match_id

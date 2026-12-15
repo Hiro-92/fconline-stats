@@ -62,7 +62,7 @@
 - 후보 인덱스 2개는 일부 전체 집계에서 옵티마이저가 더 나쁜 계획을 골라 읽는 행이 17~78% 늘어 **추가하지 않았습니다**.
 - 인덱스로 줄지 않는 전체 집계는 트리거 기반 분석 캐시로 해결했습니다(약 0.9초 → 약 3ms).
 
-자세한 분석은 [`docs/index-analysis.md`](docs/index-analysis.md), 원자료는 [`docs/index-benchmark.md`](docs/index-benchmark.md)에 있고 `npm run bench:index`로 다시 만들 수 있습니다.
+자세한 분석은 [`docs/index-analysis.md`](docs/index-analysis.md), 원자료는 [`docs/index-benchmark.md`](docs/index-benchmark.md)에 있고 `npm run bench:index -- --nickname <닉네임>`으로 다시 만들 수 있습니다(생략하면 `MY_NICKNAME`).
 
 ## 실행 방법
 
