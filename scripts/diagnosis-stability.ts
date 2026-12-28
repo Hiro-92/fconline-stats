@@ -3,6 +3,7 @@
 //   ② 날짜순 앞·뒤 절반: 시간이 지나도 같은 결론이 나오는가(시간 안정성)
 // 화면과 같은 코드(getConcededProfile·buildFindings, getPositionMistakes)를 쓰고, "내 경기"만 그 절반으로 제한한다.
 // 기준값(다른 팀 기록)은 화면과 같다. 실행 중에는 분석 캐시를 끈다.
+// 끝에 판정 제외 지표(UNJUDGED_KEYS 등)의 복귀 검토를 모드마다 출력한다(src/lib/unjudged-review.ts).
 //
 // 사용법: npm run check:stability [-- --min-games 20]
 import "./load-env";
@@ -14,6 +15,7 @@ import { MODE_LIST } from "../src/lib/modes";
 import { getConcededProfile, getPositionMistakes, MIN_POSITION_BASE, type PositionMistake } from "../src/lib/official";
 import { MISTAKE_DIRECTION } from "../src/lib/position-mistakes";
 import { peerBand, type TierRange } from "../src/lib/tiers";
+import { describeReview, reviewUnjudged, type ByMetric, type SplitKey } from "../src/lib/unjudged-review";
 
 process.env.QUERY_CACHE = "off";
 
@@ -166,8 +168,19 @@ async function main() {
           mistakeDirection: direction(acc.gap, acc.high),
         };
       }
+      // 판정 제외 지표 복귀 검토: 반올림 전 r로 판단한다(0.395가 0.40으로 올라가 기준을 넘지 않도록).
+      const zByMetric = Object.fromEntries(
+        Object.entries(splits).map(([split, acc]) => [split, Object.fromEntries([...acc.z].map(([key, list]) => [key, { r: pearson(list), n: list.length }]))]),
+      ) as Record<SplitKey, ByMetric>;
+      const review = reviewUnjudged(mode.matchType, zByMetric);
+      summary.unjudgedReview = review.map((row) => ({
+        key: row.key, scope: row.scope, status: row.status,
+        interleaved: { r: round(row.interleaved.r), n: row.interleaved.n },
+        chronological: { r: round(row.chronological.r), n: row.chronological.n },
+      }));
       report[mode.key] = summary;
       console.log(`${mode.label}: 구단주 ${users.length}명 완료`);
+      for (const row of review) console.log(`  ${describeReview(row)}`);
       // 화면 설명에 쓰는 방향 일치 값(src/lib/position-mistakes.ts)과 다르면 바꿀 값을 알린다.
       const shares = Object.values(splits)
         .map((acc) => direction(acc.gap, acc.high).otherSideHigher)
